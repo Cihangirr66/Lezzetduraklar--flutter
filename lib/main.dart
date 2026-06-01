@@ -287,7 +287,7 @@ class AppTheme {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
-          textStyle: const TextStyle(
+          textStyle: TextStyle(
             fontWeight: FontWeight.w900,
             letterSpacing: 0,
           ),
@@ -302,7 +302,7 @@ class AppTheme {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
-          textStyle: const TextStyle(fontWeight: FontWeight.w900),
+          textStyle: TextStyle(fontWeight: FontWeight.w900),
         ),
       ),
       iconButtonTheme: IconButtonThemeData(
@@ -656,21 +656,21 @@ class _AppShellState extends State<AppShell> {
         final favoritesMode = _tab == 3;
         final famousMode = _tab == 2;
         final profileMode = _tab == 4;
-        final brandedDarkMode = famousMode || favoritesMode || profileMode;
+        final brandedDarkMode = (famousMode || favoritesMode || profileMode) && context.isDark;
 
         return Scaffold(
           backgroundColor: brandedDarkMode
-              ? FavoriteScreenColors.background
+              ? FavoriteScreenColors.background(context)
               : palette.page,
           appBar: AppBar(
             backgroundColor: brandedDarkMode
-                ? FavoriteScreenColors.header
+                ? FavoriteScreenColors.header(context)
                 : null,
-            foregroundColor: brandedDarkMode ? FavoriteScreenColors.text : null,
+            foregroundColor: brandedDarkMode ? FavoriteScreenColors.text(context) : null,
             surfaceTintColor: Colors.transparent,
             shape: brandedDarkMode
-                ? const Border(
-                    bottom: BorderSide(color: FavoriteScreenColors.border),
+                ? Border(
+                    bottom: BorderSide(color: FavoriteScreenColors.border(context)),
                   )
                 : null,
             leadingWidth: isWide ? null : 68,
@@ -741,7 +741,7 @@ class _AppShellState extends State<AppShell> {
                 ),
           body: ColoredBox(
             color: brandedDarkMode
-                ? FavoriteScreenColors.background
+                ? FavoriteScreenColors.background(context)
                 : palette.page,
             child: isWide
                 ? Row(
@@ -768,8 +768,8 @@ class _AppShellState extends State<AppShell> {
               : DecoratedBox(
                   decoration: BoxDecoration(
                     border: brandedDarkMode
-                        ? const Border(
-                            top: BorderSide(color: FavoriteScreenColors.border),
+                        ? Border(
+                            top: BorderSide(color: FavoriteScreenColors.border(context)),
                           )
                         : null,
                   ),
@@ -777,15 +777,15 @@ class _AppShellState extends State<AppShell> {
                     data: brandedDarkMode
                         ? Theme.of(context).copyWith(
                             navigationBarTheme: NavigationBarThemeData(
-                              backgroundColor: FavoriteScreenColors.header,
+                              backgroundColor: FavoriteScreenColors.header(context),
                               height: 72,
                               surfaceTintColor: Colors.transparent,
-                              indicatorColor: FavoriteScreenColors.primary,
+                              indicatorColor: FavoriteScreenColors.primary(context),
                               labelTextStyle: WidgetStateProperty.resolveWith(
                                 (states) => TextStyle(
                                   color: states.contains(WidgetState.selected)
-                                      ? FavoriteScreenColors.text
-                                      : FavoriteScreenColors.muted,
+                                      ? FavoriteScreenColors.text(context)
+                                      : FavoriteScreenColors.muted(context),
                                   fontWeight: FontWeight.w800,
                                   fontSize: 12,
                                 ),
@@ -793,8 +793,8 @@ class _AppShellState extends State<AppShell> {
                               iconTheme: WidgetStateProperty.resolveWith(
                                 (states) => IconThemeData(
                                   color: states.contains(WidgetState.selected)
-                                      ? FavoriteScreenColors.text
-                                      : FavoriteScreenColors.muted,
+                                      ? FavoriteScreenColors.text(context)
+                                      : FavoriteScreenColors.muted(context),
                                 ),
                               ),
                             ),
@@ -905,7 +905,7 @@ class FavoriteHeaderBrand extends StatelessWidget {
           const FavoriteHeaderLogoBadge(size: 38),
           const SizedBox(width: 10),
         ],
-        const Flexible(
+        Flexible(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
@@ -915,7 +915,7 @@ class FavoriteHeaderBrand extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  color: FavoriteScreenColors.text,
+                  color: FavoriteScreenColors.text(context),
                   fontSize: 13,
                   fontWeight: FontWeight.w900,
                   height: 1.05,
@@ -927,7 +927,7 @@ class FavoriteHeaderBrand extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  color: FavoriteScreenColors.muted,
+                  color: FavoriteScreenColors.muted(context),
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
                   height: 1.05,
@@ -979,13 +979,13 @@ class FavoriteHeaderLogoBadge extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: FavoriteScreenColors.card,
+        color: FavoriteScreenColors.card(context),
         shape: BoxShape.circle,
-        border: Border.all(color: FavoriteScreenColors.border),
+        border: Border.all(color: FavoriteScreenColors.border(context)),
       ),
-      child: const Icon(
+      child: Icon(
         Icons.explore,
-        color: FavoriteScreenColors.primary,
+        color: FavoriteScreenColors.primary(context),
         size: 22,
       ),
     );
@@ -1006,7 +1006,12 @@ class FavoriteHeaderActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final nextMode = mode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+    final isDarkNow = switch (mode) {
+      ThemeMode.dark => true,
+      ThemeMode.light => false,
+      ThemeMode.system => Theme.of(context).brightness == Brightness.dark,
+    };
+    final nextMode = isDarkNow ? ThemeMode.light : ThemeMode.dark;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1017,7 +1022,7 @@ class FavoriteHeaderActions extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         FavoriteHeaderIconButton(
-          icon: mode == ThemeMode.dark ? Icons.dark_mode : Icons.light_mode,
+          icon: isDarkNow ? Icons.light_mode : Icons.dark_mode,
           tooltip: 'Tema',
           onPressed: () => onChanged(nextMode),
         ),
@@ -1043,20 +1048,20 @@ class FavoriteHeaderIconButton extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: FavoriteScreenColors.card,
+        color: FavoriteScreenColors.card(context),
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           onTap: onPressed,
           borderRadius: BorderRadius.circular(12),
-          splashColor: FavoriteScreenColors.secondary.withValues(alpha: .18),
+          splashColor: FavoriteScreenColors.secondary(context).withValues(alpha: .18),
           child: Container(
             width: 42,
             height: 42,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: FavoriteScreenColors.border),
+              border: Border.all(color: FavoriteScreenColors.border(context)),
             ),
-            child: Icon(icon, color: FavoriteScreenColors.primary, size: 21),
+            child: Icon(icon, color: FavoriteScreenColors.primary(context), size: 21),
           ),
         ),
       ),
@@ -1427,7 +1432,7 @@ class AppDrawer extends StatelessWidget {
             const SizedBox(height: 10),
             Divider(color: palette.border),
             ListTile(
-              leading: const Icon(Icons.refresh),
+              leading: Icon(Icons.refresh),
               title: const Text('Verileri yenile'),
               subtitle: Text(
                 ApiClient.baseUrl,
@@ -1516,7 +1521,7 @@ class AppSidebar extends StatelessWidget {
                         backgroundColor: palette.accent,
                         child: Text(
                           (user?.username ?? 'M').substring(0, 1).toUpperCase(),
-                          style: const TextStyle(
+                          style: TextStyle(
                             color: Colors.white,
                             fontWeight: FontWeight.w900,
                           ),
@@ -1531,7 +1536,7 @@ class AppSidebar extends StatelessWidget {
                               user?.username ?? 'Misafir',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: Colors.white,
                                 fontWeight: FontWeight.w900,
                               ),
@@ -1540,7 +1545,7 @@ class AppSidebar extends StatelessWidget {
                               '$placesCount mekan · $favoritesCount favori',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: Color(0xFFCBD5E1),
                                 fontWeight: FontWeight.w700,
                               ),
@@ -1623,7 +1628,7 @@ class _SidebarBrand extends StatelessWidget {
               ),
             ],
           ),
-          child: const Icon(Icons.restaurant_menu, color: Colors.white),
+          child: Icon(Icons.restaurant_menu, color: Colors.white),
         ),
         if (extended) ...[
           const SizedBox(width: 12),
@@ -2373,7 +2378,7 @@ class DiscoverLightPill extends StatelessWidget {
           const SizedBox(width: 5),
           Text(
             text,
-            style: const TextStyle(
+            style: TextStyle(
               color: DiscoverLightColors.accentOrange,
               fontWeight: FontWeight.w700,
               fontSize: 12,
@@ -2544,7 +2549,7 @@ class _HeroEditorial extends StatelessWidget {
             topPlace == null
                 ? '$placesCount mekanlık keşif verisi hazırlanıyor.'
                 : '${topPlace!.name} öne çıkan durak; filtrele, favorile ve rotanı kur.',
-            style: const TextStyle(
+            style: TextStyle(
               color: Color(0xFFE5E7EB),
               fontSize: 16,
               fontWeight: FontWeight.w700,
@@ -2666,7 +2671,7 @@ class HeroFeatureImage extends StatelessWidget {
                       place?.name ?? 'Keşif hazırlanıyor',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.w900,
                       ),
@@ -2691,7 +2696,7 @@ class HeroFeatureImage extends StatelessWidget {
                   color: palette.accent.withValues(alpha: .92),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.arrow_outward,
                   color: Colors.white,
                   size: 18,
@@ -2725,7 +2730,7 @@ class MetricBox extends StatelessWidget {
         children: [
           Text(
             label,
-            style: const TextStyle(
+            style: TextStyle(
               color: Color(0xFFCBD5E1),
               fontSize: 12,
               fontWeight: FontWeight.w800,
@@ -2734,7 +2739,7 @@ class MetricBox extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             value,
-            style: const TextStyle(
+            style: TextStyle(
               color: Colors.white,
               fontSize: 20,
               fontWeight: FontWeight.w900,
@@ -2876,19 +2881,19 @@ class FilterPanel extends StatelessWidget {
                 children: [
                   FilterChip(
                     selected: onlyPhoto,
-                    avatar: const Icon(Icons.photo_camera_outlined, size: 18),
+                    avatar: Icon(Icons.photo_camera_outlined, size: 18),
                     label: const Text('Fotoğraflı'),
                     onSelected: (value) => onFiltersChanged(onlyPhoto: value),
                   ),
                   FilterChip(
                     selected: onlyPhone,
-                    avatar: const Icon(Icons.phone_outlined, size: 18),
+                    avatar: Icon(Icons.phone_outlined, size: 18),
                     label: const Text('Telefonu olan'),
                     onSelected: (value) => onFiltersChanged(onlyPhone: value),
                   ),
                   FilterChip(
                     selected: onlyOpen,
-                    avatar: const Icon(Icons.schedule, size: 18),
+                    avatar: Icon(Icons.schedule, size: 18),
                     label: const Text('Şu an açık'),
                     onSelected: (value) => onFiltersChanged(onlyOpen: value),
                   ),
@@ -2900,7 +2905,7 @@ class FilterPanel extends StatelessWidget {
                   Expanded(
                     child: FilledButton.icon(
                       onPressed: onApply,
-                      icon: const Icon(Icons.filter_alt),
+                      icon: Icon(Icons.filter_alt),
                       label: const Text('Filtrele'),
                     ),
                   ),
@@ -2908,7 +2913,7 @@ class FilterPanel extends StatelessWidget {
                   Expanded(
                     child: OutlinedButton.icon(
                       onPressed: onClearFilters,
-                      icon: const Icon(Icons.cancel_outlined),
+                      icon: Icon(Icons.cancel_outlined),
                       label: const Text('Temizle'),
                     ),
                   ),
@@ -3042,7 +3047,7 @@ class PaginationBar extends StatelessWidget {
             onPressed: currentPage == 0
                 ? null
                 : () => onPageChanged(currentPage - 1),
-            icon: const Icon(Icons.chevron_left),
+            icon: Icon(Icons.chevron_left),
           ),
           Expanded(
             child: SingleChildScrollView(
@@ -3098,7 +3103,7 @@ class PaginationBar extends StatelessWidget {
             onPressed: currentPage >= totalPages - 1
                 ? null
                 : () => onPageChanged(currentPage + 1),
-            icon: const Icon(Icons.chevron_right),
+            icon: Icon(Icons.chevron_right),
           ),
         ],
       ),
@@ -3203,7 +3208,7 @@ class PlaceCard extends StatelessWidget {
                 Expanded(
                   child: FilledButton.icon(
                     onPressed: () => openDetail(context, place),
-                    icon: const Icon(Icons.arrow_forward),
+                    icon: Icon(Icons.arrow_forward),
                     label: const Text('Detayı Gör'),
                   ),
                 ),
@@ -3368,7 +3373,7 @@ class _LightDiscoverVenueCardState extends State<LightDiscoverVenueCard> {
                           widget.place.name,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             color: DiscoverLightColors.textPrimary,
                             fontSize: 16,
                             fontWeight: FontWeight.w900,
@@ -3379,7 +3384,7 @@ class _LightDiscoverVenueCardState extends State<LightDiscoverVenueCard> {
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.location_on_outlined,
                               size: 12,
                               color: DiscoverLightColors.textMuted,
@@ -3390,7 +3395,7 @@ class _LightDiscoverVenueCardState extends State<LightDiscoverVenueCard> {
                                 widget.place.address,
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   color: DiscoverLightColors.textMuted,
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,
@@ -3490,7 +3495,7 @@ class DiscoverTagChip extends StatelessWidget {
           const SizedBox(width: 4),
           Text(
             label,
-            style: const TextStyle(
+            style: TextStyle(
               color: DiscoverLightColors.accentOrange,
               fontSize: 11,
               fontWeight: FontWeight.w800,
@@ -3652,7 +3657,7 @@ class ApiErrorPanel extends StatelessWidget {
           const SizedBox(height: 12),
           FilledButton.icon(
             onPressed: onReload,
-            icon: const Icon(Icons.refresh),
+            icon: Icon(Icons.refresh),
             label: const Text('Tekrar dene'),
           ),
         ],
@@ -3944,7 +3949,7 @@ class _RoutePageState extends State<RoutePage> {
                         child: child,
                       );
                     },
-                    child: const Icon(Icons.auto_awesome),
+                    child: Icon(Icons.auto_awesome),
                   ),
                   label: const Text('Rotayı Yenile'),
                   style: FilledButton.styleFrom(
@@ -4396,7 +4401,7 @@ class RoutePlan extends StatelessWidget {
             FilledButton.icon(
               onPressed: () =>
                   launchExternal(routeDirectionsUrl(route, origin: origin)),
-              icon: const Icon(Icons.map),
+              icon: Icon(Icons.map),
               label: const Text('Haritada Rotayı Aç'),
               style: FilledButton.styleFrom(
                 minimumSize: const Size.fromHeight(46),
@@ -4608,7 +4613,7 @@ class RouteEmptyState extends StatelessWidget {
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
               onPressed: onAction,
-              icon: const Icon(Icons.refresh, size: 18),
+              icon: Icon(Icons.refresh, size: 18),
               label: Text(actionLabel),
             ),
           ),
@@ -4880,13 +4885,13 @@ String routeHourLabel(String hours) {
 }
 
 class FamousFlavorColors {
-  static const bgPage = Color(0xFF0F0F12);
-  static const bgCard = Color(0xFF1A1A22);
-  static const bgHeader = Color(0xFF111116);
-  static const borderCard = Color(0xFF2A2A38);
-  static const accentOrange = Color(0xFFE8720C);
-  static const textPrimary = Color(0xFFFFFFFF);
-  static const textMuted = Color(0xFF8A8A9A);
+  static Color bgPage(BuildContext context) => context.palette.page;
+  static Color bgCard(BuildContext context) => context.palette.surface;
+  static Color bgHeader(BuildContext context) => context.palette.surface;
+  static Color borderCard(BuildContext context) => context.palette.border;
+  static Color accentOrange(BuildContext context) => context.palette.accent;
+  static Color textPrimary(BuildContext context) => context.palette.text;
+  static Color textMuted(BuildContext context) => context.palette.muted;
 }
 
 class FamousFlavor {
@@ -4931,7 +4936,7 @@ class FamousFoodsPage extends StatelessWidget {
     return SafeArea(
       top: false,
       child: ColoredBox(
-        color: FamousFlavorColors.bgPage,
+        color: FamousFlavorColors.bgPage(context),
         child: CustomScrollView(
           physics: const BouncingScrollPhysics(),
           slivers: [
@@ -4960,8 +4965,8 @@ class FamousFlavorTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const DelayedFadeSlide(
-      delay: Duration(milliseconds: 100),
+    return DelayedFadeSlide(
+      delay: const Duration(milliseconds: 100),
       child: Padding(
         padding: EdgeInsets.fromLTRB(16, 20, 16, 6),
         child: Column(
@@ -4971,7 +4976,7 @@ class FamousFlavorTitle extends StatelessWidget {
               children: [
                 DecoratedBox(
                   decoration: BoxDecoration(
-                    color: FamousFlavorColors.accentOrange,
+                    color: FamousFlavorColors.accentOrange(context),
                     borderRadius: BorderRadius.all(Radius.circular(2)),
                   ),
                   child: SizedBox(width: 4, height: 24),
@@ -4980,7 +4985,7 @@ class FamousFlavorTitle extends StatelessWidget {
                 Text(
                   'Meşhur Lezzetler',
                   style: TextStyle(
-                    color: FamousFlavorColors.textPrimary,
+                    color: FamousFlavorColors.textPrimary(context),
                     fontSize: 22,
                     fontWeight: FontWeight.w900,
                     height: 1.15,
@@ -4994,7 +4999,7 @@ class FamousFlavorTitle extends StatelessWidget {
               child: Text(
                 'Kahramanmaraş mutfağından öne çıkan tatlar.',
                 style: TextStyle(
-                  color: FamousFlavorColors.textMuted,
+                  color: FamousFlavorColors.textMuted(context),
                   fontSize: 13,
                   height: 1.4,
                   fontWeight: FontWeight.w600,
@@ -5045,13 +5050,13 @@ class _FamousFlavorCardState extends State<FamousFlavorCard> {
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             color: _expanded
-                ? FamousFlavorColors.accentOrange.withValues(alpha: .08)
-                : FamousFlavorColors.bgCard,
+                ? FamousFlavorColors.accentOrange(context).withValues(alpha: .08)
+                : FamousFlavorColors.bgCard(context),
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
               color: _expanded
-                  ? FamousFlavorColors.accentOrange.withValues(alpha: .4)
-                  : FamousFlavorColors.borderCard,
+                  ? FamousFlavorColors.accentOrange(context).withValues(alpha: .4)
+                  : FamousFlavorColors.borderCard(context),
             ),
           ),
           child: Row(
@@ -5062,20 +5067,20 @@ class _FamousFlavorCardState extends State<FamousFlavorCard> {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: FamousFlavorColors.accentOrange.withValues(
+                  color: FamousFlavorColors.accentOrange(context).withValues(
                     alpha: _expanded ? .2 : .1,
                   ),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                    color: FamousFlavorColors.accentOrange.withValues(
+                    color: FamousFlavorColors.accentOrange(context).withValues(
                       alpha: _expanded ? .5 : .2,
                     ),
                   ),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.restaurant_menu,
                   size: 20,
-                  color: FamousFlavorColors.accentOrange,
+                  color: FamousFlavorColors.accentOrange(context),
                 ),
               ),
               const SizedBox(width: 14),
@@ -5085,8 +5090,8 @@ class _FamousFlavorCardState extends State<FamousFlavorCard> {
                   children: [
                     Text(
                       widget.item.name,
-                      style: const TextStyle(
-                        color: FamousFlavorColors.textPrimary,
+                      style: TextStyle(
+                        color: FamousFlavorColors.textPrimary(context),
                         fontSize: 15,
                         fontWeight: FontWeight.w900,
                       ),
@@ -5101,8 +5106,8 @@ class _FamousFlavorCardState extends State<FamousFlavorCard> {
                         widget.item.description,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: FamousFlavorColors.textMuted,
+                        style: TextStyle(
+                          color: FamousFlavorColors.textMuted(context),
                           fontSize: 12,
                           height: 1.5,
                           fontWeight: FontWeight.w600,
@@ -5111,7 +5116,7 @@ class _FamousFlavorCardState extends State<FamousFlavorCard> {
                       secondChild: Text(
                         widget.item.description,
                         style: TextStyle(
-                          color: FamousFlavorColors.textMuted.withValues(
+                          color: FamousFlavorColors.textMuted(context).withValues(
                             alpha: .9,
                           ),
                           fontSize: 12,
@@ -5130,7 +5135,7 @@ class _FamousFlavorCardState extends State<FamousFlavorCard> {
                 child: Icon(
                   Icons.keyboard_arrow_down,
                   size: 18,
-                  color: FamousFlavorColors.accentOrange.withValues(alpha: .65),
+                  color: FamousFlavorColors.accentOrange(context).withValues(alpha: .65),
                 ),
               ),
             ],
@@ -5142,16 +5147,16 @@ class _FamousFlavorCardState extends State<FamousFlavorCard> {
 }
 
 class FavoriteScreenColors {
-  static const background = Color(0xFF0F0F12);
-  static const card = Color(0xFF1A1A22);
-  static const header = Color(0xFF111116);
-  static const primary = Color(0xFFE8720C);
-  static const secondary = Color(0xFF00BCD4);
-  static const tag = Color(0xFF1E1E28);
-  static const text = Color(0xFFFFFFFF);
-  static const muted = Color(0xFF8A8A9A);
-  static const border = Color(0xFF2A2A38);
-  static const openGreen = Color(0xFF22C55E);
+  static Color background(BuildContext context) => context.palette.page;
+  static Color card(BuildContext context) => context.palette.surface;
+  static Color header(BuildContext context) => context.palette.surface;
+  static Color primary(BuildContext context) => context.palette.accent;
+  static Color secondary(BuildContext context) => context.palette.teal;
+  static Color tag(BuildContext context) => context.palette.surfaceSoft;
+  static Color text(BuildContext context) => context.palette.text;
+  static Color muted(BuildContext context) => context.palette.muted;
+  static Color border(BuildContext context) => context.palette.border;
+  static Color openGreen(BuildContext context) => context.palette.success;
 }
 
 class FavoritesPage extends StatelessWidget {
@@ -5178,11 +5183,11 @@ class FavoritesPage extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(18, 20, 18, 14),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: const [
+                  children: [
                     Text(
                       'Favoriler',
                       style: TextStyle(
-                        color: FavoriteScreenColors.text,
+                        color: FavoriteScreenColors.text(context),
                         fontSize: 22,
                         fontWeight: FontWeight.w900,
                         height: 1.12,
@@ -5192,7 +5197,7 @@ class FavoritesPage extends StatelessWidget {
                     Text(
                       'Kaydettiğin mekanlar.',
                       style: TextStyle(
-                        color: FavoriteScreenColors.muted,
+                        color: FavoriteScreenColors.muted(context),
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                       ),
@@ -5244,23 +5249,23 @@ class FavoriteEmptyState extends StatelessWidget {
           width: double.infinity,
           padding: const EdgeInsets.all(22),
           decoration: BoxDecoration(
-            color: FavoriteScreenColors.card,
+            color: FavoriteScreenColors.card(context),
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: FavoriteScreenColors.border),
+            border: Border.all(color: FavoriteScreenColors.border(context)),
           ),
-          child: const Column(
+          child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
                 Icons.favorite_border,
-                color: FavoriteScreenColors.primary,
+                color: FavoriteScreenColors.primary(context),
                 size: 42,
               ),
               SizedBox(height: 12),
               Text(
                 'Favori listen boş',
                 style: TextStyle(
-                  color: FavoriteScreenColors.text,
+                  color: FavoriteScreenColors.text(context),
                   fontWeight: FontWeight.w900,
                   fontSize: 18,
                 ),
@@ -5270,7 +5275,7 @@ class FavoriteEmptyState extends StatelessWidget {
                 'Mekan kartlarındaki kalp ikonuyla favori ekleyebilirsin.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: FavoriteScreenColors.muted,
+                  color: FavoriteScreenColors.muted(context),
                   fontWeight: FontWeight.w700,
                   height: 1.35,
                 ),
@@ -5310,16 +5315,16 @@ class _FavoriteVenueCardState extends State<FavoriteVenueCard> {
         curve: Curves.easeOutCubic,
         transform: Matrix4.translationValues(0, _hovered ? -3 : 0, 0),
         decoration: BoxDecoration(
-          color: FavoriteScreenColors.card,
+          color: FavoriteScreenColors.card(context),
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
             color: _hovered
-                ? FavoriteScreenColors.primary
-                : FavoriteScreenColors.border,
+                ? FavoriteScreenColors.primary(context)
+                : FavoriteScreenColors.border(context),
           ),
           boxShadow: [
             BoxShadow(
-              color: FavoriteScreenColors.primary.withValues(
+              color: FavoriteScreenColors.primary(context).withValues(
                 alpha: _hovered ? .16 : .05,
               ),
               blurRadius: _hovered ? 22 : 12,
@@ -5331,8 +5336,8 @@ class _FavoriteVenueCardState extends State<FavoriteVenueCard> {
         child: Material(
           color: Colors.transparent,
           child: InkWell(
-            splashColor: FavoriteScreenColors.secondary.withValues(alpha: .14),
-            highlightColor: FavoriteScreenColors.primary.withValues(alpha: .08),
+            splashColor: FavoriteScreenColors.secondary(context).withValues(alpha: .14),
+            highlightColor: FavoriteScreenColors.primary(context).withValues(alpha: .08),
             onTap: () => openDetail(context, widget.place),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -5360,8 +5365,8 @@ class _FavoriteVenueCardState extends State<FavoriteVenueCard> {
                         widget.place.name,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: FavoriteScreenColors.text,
+                        style: TextStyle(
+                          color: FavoriteScreenColors.text(context),
                           fontSize: 16,
                           fontWeight: FontWeight.w900,
                           height: 1.15,
@@ -5371,10 +5376,10 @@ class _FavoriteVenueCardState extends State<FavoriteVenueCard> {
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.location_on_outlined,
                             size: 16,
-                            color: FavoriteScreenColors.muted,
+                            color: FavoriteScreenColors.muted(context),
                           ),
                           const SizedBox(width: 6),
                           Expanded(
@@ -5382,8 +5387,8 @@ class _FavoriteVenueCardState extends State<FavoriteVenueCard> {
                               widget.place.address,
                               maxLines: 3,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: FavoriteScreenColors.muted,
+                              style: TextStyle(
+                                color: FavoriteScreenColors.muted(context),
                                 fontSize: 12,
                                 fontWeight: FontWeight.w700,
                                 height: 1.35,
@@ -5473,7 +5478,14 @@ class _FavoriteMapPreviewState extends State<FavoriteMapPreview>
         return Stack(
           fit: StackFit.expand,
           children: [
-            CustomPaint(painter: FavoriteMapGridPainter(_controller.value)),
+            CustomPaint(
+              painter: FavoriteMapGridPainter(
+                _controller.value,
+                background: FavoriteScreenColors.card(context),
+                primary: FavoriteScreenColors.primary(context),
+                secondary: FavoriteScreenColors.secondary(context),
+              ),
+            ),
             Center(
               child: Transform.scale(
                 scaleX: shadowScale,
@@ -5491,9 +5503,9 @@ class _FavoriteMapPreviewState extends State<FavoriteMapPreview>
             Center(
               child: Transform.translate(
                 offset: Offset(0, lift - 14),
-                child: const Icon(
+                child: Icon(
                   Icons.location_on,
-                  color: FavoriteScreenColors.primary,
+                  color: FavoriteScreenColors.primary(context),
                   size: 48,
                   shadows: [
                     Shadow(
@@ -5513,22 +5525,30 @@ class _FavoriteMapPreviewState extends State<FavoriteMapPreview>
 }
 
 class FavoriteMapGridPainter extends CustomPainter {
-  const FavoriteMapGridPainter(this.progress);
+  const FavoriteMapGridPainter(
+    this.progress, {
+    required this.background,
+    required this.primary,
+    required this.secondary,
+  });
 
   final double progress;
+  final Color background;
+  final Color primary;
+  final Color secondary;
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(
       Offset.zero & size,
-      Paint()..color = FavoriteScreenColors.card,
+      Paint()..color = background,
     );
 
     final linePaint = Paint()
-      ..color = FavoriteScreenColors.primary.withValues(alpha: .13)
+      ..color = primary.withValues(alpha: .13)
       ..strokeWidth = 1;
     final glowPaint = Paint()
-      ..color = FavoriteScreenColors.secondary.withValues(alpha: .08)
+      ..color = secondary.withValues(alpha: .08)
       ..strokeWidth = 2;
     final offset = progress * 28;
 
@@ -5593,16 +5613,16 @@ class _FavoriteHeartButtonState extends State<FavoriteHeartButton>
     return ScaleTransition(
       scale: _scale,
       child: Material(
-        color: FavoriteScreenColors.primary,
+        color: FavoriteScreenColors.primary(context),
         shape: const CircleBorder(),
         child: InkWell(
           customBorder: const CircleBorder(),
           splashColor: Colors.white.withValues(alpha: .22),
           onTap: _handleTap,
-          child: const SizedBox(
+          child: SizedBox(
             width: 44,
             height: 44,
-            child: Icon(Icons.favorite, color: FavoriteScreenColors.text),
+            child: Icon(Icons.favorite, color: FavoriteScreenColors.text(context)),
           ),
         ),
       ),
@@ -5627,22 +5647,22 @@ class FavoriteTag extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       decoration: BoxDecoration(
-        color: FavoriteScreenColors.tag,
+        color: FavoriteScreenColors.tag(context),
         borderRadius: BorderRadius.circular(999),
         border: Border.all(
-          color: FavoriteScreenColors.primary.withValues(alpha: .18),
+          color: FavoriteScreenColors.primary(context).withValues(alpha: .18),
         ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (showPulse) ...[const PulsingOpenDot(), const SizedBox(width: 6)],
-          Icon(icon, size: 14, color: FavoriteScreenColors.primary),
+          Icon(icon, size: 14, color: FavoriteScreenColors.primary(context)),
           const SizedBox(width: 5),
           Text(
             text,
-            style: const TextStyle(
-              color: FavoriteScreenColors.primary,
+            style: TextStyle(
+              color: FavoriteScreenColors.primary(context),
               fontSize: 11,
               fontWeight: FontWeight.w800,
               height: 1,
@@ -5694,8 +5714,8 @@ class _PulsingOpenDotState extends State<PulsingOpenDot>
       child: Container(
         width: 7,
         height: 7,
-        decoration: const BoxDecoration(
-          color: FavoriteScreenColors.openGreen,
+        decoration: BoxDecoration(
+          color: FavoriteScreenColors.openGreen(context),
           shape: BoxShape.circle,
         ),
       ),
@@ -5718,29 +5738,29 @@ class FavoriteActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: FavoriteScreenColors.card,
+      color: FavoriteScreenColors.card(context),
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         onTap: onPressed,
         borderRadius: BorderRadius.circular(14),
-        splashColor: FavoriteScreenColors.secondary.withValues(alpha: .18),
-        highlightColor: FavoriteScreenColors.primary.withValues(alpha: .08),
+        splashColor: FavoriteScreenColors.secondary(context).withValues(alpha: .18),
+        highlightColor: FavoriteScreenColors.primary(context).withValues(alpha: .08),
         child: Container(
           width: double.infinity,
           constraints: const BoxConstraints(minHeight: 48),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: FavoriteScreenColors.border),
+            border: Border.all(color: FavoriteScreenColors.border(context)),
           ),
           child: Row(
             children: [
-              Icon(icon, size: 18, color: FavoriteScreenColors.text),
+              Icon(icon, size: 18, color: FavoriteScreenColors.text(context)),
               const SizedBox(width: 9),
               Text(
                 label,
-                style: const TextStyle(
-                  color: FavoriteScreenColors.text,
+                style: TextStyle(
+                  color: FavoriteScreenColors.text(context),
                   fontWeight: FontWeight.w900,
                   fontSize: 13,
                 ),
@@ -5811,16 +5831,16 @@ class _DelayedFadeSlideState extends State<DelayedFadeSlide>
 }
 
 class ProfileScreenColors {
-  static const background = Color(0xFF0F0F12);
-  static const card = Color(0xFF1A1A22);
-  static const header = Color(0xFF111116);
-  static const primary = Color(0xFFE8720C);
-  static const input = Color(0xFF1E1E24);
-  static const text = Color(0xFFFFFFFF);
-  static const muted = Color(0xFF8A8A9A);
-  static const border = Color(0xFF2A2A38);
-  static const badge = Color(0xFF14532D);
-  static const badgeBorder = Color(0xFF14532D);
+  static Color background(BuildContext context) => context.palette.page;
+  static Color card(BuildContext context) => context.palette.surface;
+  static Color header(BuildContext context) => context.palette.surface;
+  static Color primary(BuildContext context) => context.palette.accent;
+  static Color input(BuildContext context) => context.palette.surfaceSoft;
+  static Color text(BuildContext context) => context.palette.text;
+  static Color muted(BuildContext context) => context.palette.muted;
+  static Color border(BuildContext context) => context.palette.border;
+  static Color badge(BuildContext context) => context.palette.success.withValues(alpha: .2);
+  static Color badgeBorder(BuildContext context) => context.palette.success.withValues(alpha: .5);
 }
 
 class ProfilePage extends StatelessWidget {
@@ -5863,7 +5883,7 @@ class ProfilePage extends StatelessWidget {
     return SafeArea(
       top: false,
       child: ColoredBox(
-        color: ProfileScreenColors.background,
+        color: ProfileScreenColors.background(context),
         child: ListView(
           physics: const BouncingScrollPhysics(),
           padding: const EdgeInsets.all(18),
@@ -5974,13 +5994,13 @@ class ProfilePageHeading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Column(
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           'Profil',
           style: TextStyle(
-            color: ProfileScreenColors.text,
+            color: ProfileScreenColors.text(context),
             fontSize: 22,
             fontWeight: FontWeight.w900,
             height: 1.12,
@@ -5990,7 +6010,7 @@ class ProfilePageHeading extends StatelessWidget {
         Text(
           'Gerçek giriş, favoriler, yorum geçmişi ve yönetici araçları.',
           style: TextStyle(
-            color: ProfileScreenColors.muted,
+            color: ProfileScreenColors.muted(context),
             fontSize: 12,
             fontWeight: FontWeight.w700,
             height: 1.35,
@@ -6027,8 +6047,8 @@ class ProfileGuestCard extends StatelessWidget {
               children: [
                 Text(
                   user?.username ?? 'Misafir',
-                  style: const TextStyle(
-                    color: ProfileScreenColors.text,
+                  style: TextStyle(
+                    color: ProfileScreenColors.text(context),
                     fontSize: 18,
                     fontWeight: FontWeight.w900,
                   ),
@@ -6040,8 +6060,8 @@ class ProfileGuestCard extends StatelessWidget {
                       : user!.isAdmin
                       ? 'Yetkili kullanıcı • yönetici araçları aktif'
                       : 'Lezzet Durakları kaşifi',
-                  style: const TextStyle(
-                    color: ProfileScreenColors.muted,
+                  style: TextStyle(
+                    color: ProfileScreenColors.muted(context),
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                     height: 1.35,
@@ -6080,11 +6100,11 @@ class ProfileAvatar extends StatelessWidget {
       },
       child: CircleAvatar(
         radius: 26,
-        backgroundColor: ProfileScreenColors.primary,
+        backgroundColor: ProfileScreenColors.primary(context),
         child: Text(
           initial,
-          style: const TextStyle(
-            color: ProfileScreenColors.text,
+          style: TextStyle(
+            color: ProfileScreenColors.text(context),
             fontSize: 24,
             fontWeight: FontWeight.w900,
           ),
@@ -6137,7 +6157,7 @@ class _ProfileLockButtonState extends State<ProfileLockButton>
         return Transform.translate(offset: Offset(wiggle, 0), child: child);
       },
       child: Material(
-        color: ProfileScreenColors.border,
+        color: ProfileScreenColors.border(context),
         borderRadius: BorderRadius.circular(10),
         child: InkWell(
           onTap: _tap,
@@ -6147,7 +6167,7 @@ class _ProfileLockButtonState extends State<ProfileLockButton>
             height: 42,
             child: Icon(
               widget.locked ? Icons.lock_outline : Icons.logout_rounded,
-              color: ProfileScreenColors.text,
+              color: ProfileScreenColors.text(context),
               size: 21,
             ),
           ),
@@ -6190,10 +6210,10 @@ class _LoginPanelState extends State<LoginPanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             'Gerçek Hesap Girişi',
             style: TextStyle(
-              color: ProfileScreenColors.text,
+              color: ProfileScreenColors.text(context),
               fontWeight: FontWeight.w900,
               fontSize: 15,
             ),
@@ -6210,8 +6230,8 @@ class _LoginPanelState extends State<LoginPanel> {
             const SizedBox(height: 10),
             Text(
               widget.error!,
-              style: const TextStyle(
-                color: ProfileScreenColors.primary,
+              style: TextStyle(
+                color: ProfileScreenColors.primary(context),
                 fontWeight: FontWeight.w800,
               ),
             ),
@@ -6246,39 +6266,39 @@ class ProfileTextField extends StatelessWidget {
     return TextField(
       controller: controller,
       obscureText: obscureText,
-      cursorColor: ProfileScreenColors.primary,
-      style: const TextStyle(
-        color: ProfileScreenColors.text,
+      cursorColor: ProfileScreenColors.primary(context),
+      style: TextStyle(
+        color: ProfileScreenColors.text(context),
         fontWeight: FontWeight.w800,
       ),
       decoration: InputDecoration(
         labelText: label,
-        labelStyle: const TextStyle(
-          color: ProfileScreenColors.muted,
+        labelStyle: TextStyle(
+          color: ProfileScreenColors.muted(context),
           fontWeight: FontWeight.w700,
         ),
-        floatingLabelStyle: const TextStyle(
-          color: ProfileScreenColors.primary,
+        floatingLabelStyle: TextStyle(
+          color: ProfileScreenColors.primary(context),
           fontWeight: FontWeight.w900,
         ),
         filled: true,
-        fillColor: ProfileScreenColors.input,
+        fillColor: ProfileScreenColors.input(context),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 13,
           vertical: 14,
         ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: ProfileScreenColors.border),
+          borderSide: BorderSide(color: ProfileScreenColors.border(context)),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: ProfileScreenColors.border),
+          borderSide: BorderSide(color: ProfileScreenColors.border(context)),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(
-            color: ProfileScreenColors.primary,
+          borderSide: BorderSide(
+            color: ProfileScreenColors.primary(context),
             width: 1.5,
           ),
         ),
@@ -6334,7 +6354,7 @@ class _ProfileLoginButtonState extends State<ProfileLoginButton>
               borderRadius: BorderRadius.circular(10),
               boxShadow: [
                 BoxShadow(
-                  color: ProfileScreenColors.primary.withValues(
+                  color: ProfileScreenColors.primary(context).withValues(
                     alpha: pulse * .22,
                   ),
                   blurRadius: 18,
@@ -6346,32 +6366,32 @@ class _ProfileLoginButtonState extends State<ProfileLoginButton>
         );
       },
       child: Material(
-        color: ProfileScreenColors.input,
+        color: ProfileScreenColors.input(context),
         borderRadius: BorderRadius.circular(10),
         child: InkWell(
           onTap: widget.onPressed == null ? null : _tap,
           borderRadius: BorderRadius.circular(10),
-          splashColor: ProfileScreenColors.primary.withValues(alpha: .18),
+          splashColor: ProfileScreenColors.primary(context).withValues(alpha: .18),
           child: Container(
             width: double.infinity,
             constraints: const BoxConstraints(minHeight: 48),
             padding: const EdgeInsets.symmetric(horizontal: 14),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: ProfileScreenColors.border),
+              border: Border.all(color: ProfileScreenColors.border(context)),
             ),
             child: Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.arrow_forward,
-                  color: ProfileScreenColors.text,
+                  color: ProfileScreenColors.text(context),
                   size: 18,
                 ),
                 const SizedBox(width: 8),
                 Text(
                   widget.busy ? 'Giriş yapılıyor' : 'Giriş Yap',
-                  style: const TextStyle(
-                    color: ProfileScreenColors.text,
+                  style: TextStyle(
+                    color: ProfileScreenColors.text(context),
                     fontWeight: FontWeight.w900,
                   ),
                 ),
@@ -6404,9 +6424,9 @@ class ProfileFavoritesAndReviews extends StatelessWidget {
           badge: '${favorites.length}',
           children: favorites.isEmpty
               ? [
-                  const Text(
+                  Text(
                     'Favori mekan bulunamadı.',
-                    style: TextStyle(color: ProfileScreenColors.muted),
+                    style: TextStyle(color: ProfileScreenColors.muted(context)),
                   ),
                 ]
               : [
@@ -6415,8 +6435,8 @@ class ProfileFavoritesAndReviews extends StatelessWidget {
                       contentPadding: EdgeInsets.zero,
                       title: Text(
                         place.name,
-                        style: const TextStyle(
-                          color: ProfileScreenColors.text,
+                        style: TextStyle(
+                          color: ProfileScreenColors.text(context),
                           fontWeight: FontWeight.w900,
                         ),
                       ),
@@ -6438,9 +6458,9 @@ class ProfileFavoritesAndReviews extends StatelessWidget {
           badge: '${reviews.length}',
           children: reviews.isEmpty
               ? [
-                  const Text(
+                  Text(
                     'Yorum geçmişi bulunamadı.',
-                    style: TextStyle(color: ProfileScreenColors.muted),
+                    style: TextStyle(color: ProfileScreenColors.muted(context)),
                   ),
                 ]
               : [
@@ -6451,8 +6471,8 @@ class ProfileFavoritesAndReviews extends StatelessWidget {
                         review.placeName.isEmpty
                             ? 'Mekan #${review.placeId}'
                             : review.placeName,
-                        style: const TextStyle(
-                          color: ProfileScreenColors.text,
+                        style: TextStyle(
+                          color: ProfileScreenColors.text(context),
                           fontWeight: FontWeight.w900,
                         ),
                       ),
@@ -6507,8 +6527,8 @@ class ProfileListPanel extends StatelessWidget {
               Expanded(
                 child: Text(
                   title,
-                  style: const TextStyle(
-                    color: ProfileScreenColors.text,
+                  style: TextStyle(
+                    color: ProfileScreenColors.text(context),
                     fontWeight: FontWeight.w900,
                     fontSize: 16,
                   ),
@@ -6579,8 +6599,8 @@ class _ProfileStatState extends State<ProfileStat>
         children: [
           Text(
             widget.label,
-            style: const TextStyle(
-              color: ProfileScreenColors.muted,
+            style: TextStyle(
+              color: ProfileScreenColors.muted(context),
               fontWeight: FontWeight.w900,
               fontSize: 11,
             ),
@@ -6590,8 +6610,8 @@ class _ProfileStatState extends State<ProfileStat>
             animation: _value,
             builder: (context, _) => Text(
               '${_value.value}',
-              style: const TextStyle(
-                color: ProfileScreenColors.text,
+              style: TextStyle(
+                color: ProfileScreenColors.text(context),
                 fontWeight: FontWeight.w900,
                 fontSize: 24,
               ),
@@ -6619,10 +6639,10 @@ class ProfileThemeCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             'Görünüm modu',
             style: TextStyle(
-              color: ProfileScreenColors.text,
+              color: ProfileScreenColors.text(context),
               fontWeight: FontWeight.w900,
               fontSize: 16,
             ),
@@ -6662,9 +6682,9 @@ class ProfileThemeModeControl extends StatelessWidget {
       height: 44,
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: ProfileScreenColors.input,
+        color: ProfileScreenColors.input(context),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: ProfileScreenColors.border),
+        border: Border.all(color: ProfileScreenColors.border(context)),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -6680,7 +6700,7 @@ class ProfileThemeModeControl extends StatelessWidget {
                 width: width,
                 child: Container(
                   decoration: BoxDecoration(
-                    color: ProfileScreenColors.primary,
+                    color: ProfileScreenColors.primary(context),
                     borderRadius: BorderRadius.circular(10),
                   ),
                 ),
@@ -6700,16 +6720,16 @@ class ProfileThemeModeControl extends StatelessWidget {
                                 item.$2,
                                 size: 16,
                                 color: item.$1 == mode
-                                    ? ProfileScreenColors.text
-                                    : ProfileScreenColors.muted,
+                                    ? ProfileScreenColors.text(context)
+                                    : ProfileScreenColors.muted(context),
                               ),
                               const SizedBox(width: 5),
                               Text(
                                 item.$3,
                                 style: TextStyle(
                                   color: item.$1 == mode
-                                      ? ProfileScreenColors.text
-                                      : ProfileScreenColors.muted,
+                                      ? ProfileScreenColors.text(context)
+                                      : ProfileScreenColors.muted(context),
                                   fontWeight: FontWeight.w900,
                                   fontSize: 12,
                                 ),
@@ -6764,18 +6784,18 @@ class _ProfileSettingTileState extends State<ProfileSettingTile> {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                  color: ProfileScreenColors.badge,
+                  color: ProfileScreenColors.badge(context),
                   borderRadius: BorderRadius.circular(12),
                   boxShadow: [
                     BoxShadow(
-                      color: ProfileScreenColors.primary.withValues(
+                      color: ProfileScreenColors.primary(context).withValues(
                         alpha: _hovered ? .30 : .08,
                       ),
                       blurRadius: _hovered ? 20 : 8,
                     ),
                   ],
                 ),
-                child: Icon(widget.icon, color: ProfileScreenColors.primary),
+                child: Icon(widget.icon, color: ProfileScreenColors.primary(context)),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -6784,8 +6804,8 @@ class _ProfileSettingTileState extends State<ProfileSettingTile> {
                   children: [
                     Text(
                       widget.title,
-                      style: const TextStyle(
-                        color: ProfileScreenColors.text,
+                      style: TextStyle(
+                        color: ProfileScreenColors.text(context),
                         fontWeight: FontWeight.w900,
                       ),
                     ),
@@ -6794,8 +6814,8 @@ class _ProfileSettingTileState extends State<ProfileSettingTile> {
                       widget.value,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: ProfileScreenColors.muted,
+                      style: TextStyle(
+                        color: ProfileScreenColors.muted(context),
                         fontWeight: FontWeight.w700,
                         fontSize: 12,
                       ),
@@ -6821,14 +6841,14 @@ class ProfileBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: ProfileScreenColors.badge,
+        color: ProfileScreenColors.badge(context),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: ProfileScreenColors.badgeBorder),
+        border: Border.all(color: ProfileScreenColors.badgeBorder(context)),
       ),
       child: Text(
         text,
-        style: const TextStyle(
-          color: ProfileScreenColors.primary,
+        style: TextStyle(
+          color: ProfileScreenColors.primary(context),
           fontWeight: FontWeight.w900,
           fontSize: 11,
         ),
@@ -6865,12 +6885,12 @@ class _ProfileHoverCardState extends State<ProfileHoverCard> {
         transform: Matrix4.translationValues(0, _hovered ? -2 : 0, 0),
         padding: widget.padding,
         decoration: BoxDecoration(
-          color: ProfileScreenColors.card,
+          color: ProfileScreenColors.card(context),
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
             color: _hovered
-                ? ProfileScreenColors.primary
-                : ProfileScreenColors.border,
+                ? ProfileScreenColors.primary(context)
+                : ProfileScreenColors.border(context),
           ),
         ),
         child: widget.child,
@@ -7447,7 +7467,7 @@ class _DetailMapButtonState extends State<DetailMapButton> {
         duration: const Duration(milliseconds: 100),
         child: FilledButton.icon(
           onPressed: widget.onPressed,
-          icon: const Icon(Icons.map_outlined, color: Colors.white, size: 18),
+          icon: Icon(Icons.map_outlined, color: Colors.white, size: 18),
           label: const Text(
             'Haritada Aç',
             style: TextStyle(
@@ -7523,7 +7543,7 @@ class SectionTitle extends StatelessWidget {
         ),
         Text(
           trailing,
-          style: const TextStyle(
+          style: TextStyle(
             color: DiscoverLightColors.accentOrange,
             fontWeight: FontWeight.w800,
             fontSize: 13,
@@ -7657,7 +7677,7 @@ class PhoneInfoTile extends StatelessWidget {
             ? IconButton.filledTonal(
                 tooltip: 'Ara',
                 onPressed: () => launchExternal('tel:${place.normalizedPhone}'),
-                icon: const Icon(Icons.call),
+                icon: Icon(Icons.call),
               )
             : null,
       ),
@@ -7748,7 +7768,7 @@ class _ReviewSectionState extends State<ReviewSection> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.comment_outlined,
                       size: 12,
                       color: DetailThemeColors.accentOrange,
@@ -7756,7 +7776,7 @@ class _ReviewSectionState extends State<ReviewSection> {
                     const SizedBox(width: 4),
                     Text(
                       '${widget.place.reviewCount} yorum',
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: DetailThemeColors.accentOrange,
                         fontWeight: FontWeight.w800,
                         fontSize: 12,
@@ -7796,7 +7816,7 @@ class _ReviewSectionState extends State<ReviewSection> {
             const SizedBox(height: 10),
             FilledButton.icon(
               onPressed: _saving ? null : _submit,
-              icon: const Icon(Icons.send),
+              icon: Icon(Icons.send),
               label: Text(_saving ? 'Kaydediliyor' : 'Yorumu Kaydet'),
             ),
           ],
@@ -7863,7 +7883,7 @@ class DetailReviewCard extends StatelessWidget {
                 ),
                 child: Text(
                   initial,
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: DetailThemeColors.accentOrange,
                     fontWeight: FontWeight.w900,
                     fontSize: 13,
@@ -7881,7 +7901,7 @@ class DetailReviewCard extends StatelessWidget {
                   ),
                 ),
               ),
-              const Icon(
+              Icon(
                 Icons.star,
                 size: 13,
                 color: DetailThemeColors.starYellow,
