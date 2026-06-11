@@ -35,7 +35,7 @@ Future<UserLocation> getCurrentUserLocation() async {
 
   if (permission == LocationPermission.deniedForever) {
     throw const LocationException(
-      'Konum izni kalici olarak kapali. Ayarlardan izin ver.',
+      'Konum izni kalıcı olarak kapalı. Ayarlardan izin ver.',
     );
   }
 
@@ -43,7 +43,7 @@ Future<UserLocation> getCurrentUserLocation() async {
   if (!serviceEnabled) {
     final lastKnown = await Geolocator.getLastKnownPosition();
     if (lastKnown != null) return UserLocation.fromPosition(lastKnown);
-    throw const LocationException('Cihaz konum servisi kapali.');
+    throw const LocationException('Cihaz konum servisi kapalı.');
   }
 
   Position position;
@@ -58,7 +58,7 @@ Future<UserLocation> getCurrentUserLocation() async {
     final lastKnown = await Geolocator.getLastKnownPosition();
     if (lastKnown == null) {
       throw const LocationException(
-        'Konum alinamadi. Konum servisini kontrol et.',
+        'Konum alınamadı. Konum servisini kontrol et.',
       );
     }
     position = lastKnown;

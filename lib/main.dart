@@ -1,18 +1,43 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
+import 'package:sensors_plus/sensors_plus.dart';
+import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:url_launcher/url_launcher.dart';
 
 import 'user_location.dart';
 import 'web_map_stub.dart' if (dart.library.html) 'web_map_web.dart';
 
 part 'admin_tools.dart';
+part 'route_page.dart';
+part 'famous_foods_page.dart';
+part 'favorites_page.dart';
+part 'profile_page.dart';
 
-void main() {
+@pragma('vm:entry-point')
+Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  try {
+    await Firebase.initializeApp();
+  } catch (_) {}
+  await FcmNotificationService.instance.showForegroundMessage(message);
+}
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await Firebase.initializeApp();
+  } catch (_) {}
+  FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
   runApp(const LezzetDuraklariApp());
 }
 
@@ -121,30 +146,30 @@ class AppPalette extends ThemeExtension<AppPalette> {
 class AppTheme {
   static const _lightPalette = AppPalette(
     page: Color(0xFFF0F2F5),
-    surface: Color(0xFFFFFFFF),
-    surfaceSoft: Color(0xFFF8F9FA),
+    surface: Color(0xD9FFFFFF),
+    surfaceSoft: Color(0xBFF8F9FA),
     text: Color(0xFF1A1A2E),
     muted: Color(0xFF6B7280),
-    border: Color(0xFFE2E4E8),
+    border: Color(0x99E2E4E8),
     accent: Color(0xFFE8720C),
     accentStrong: Color(0xFF1A1A2E),
     teal: Color(0xFF00BCD4),
     success: Color(0xFF16A34A),
-    hero: Color(0xFFFFFFFF),
+    hero: Color(0xE6FFFFFF),
   );
 
   static const _darkPalette = AppPalette(
-    page: Color(0xFF0F0F12),
-    surface: Color(0xFF1A1A22),
-    surfaceSoft: Color(0xFF1E1E28),
+    page: Color(0xFF212121),
+    surface: Color(0xCC303030),
+    surfaceSoft: Color(0xA6303030),
     text: Color(0xFFFFFFFF),
-    muted: Color(0xFF8A8A9A),
-    border: Color(0xFF2A2A38),
+    muted: Color(0xFF9E9E9E),
+    border: Color(0x99727272),
     accent: Color(0xFFE8720C),
-    accentStrong: Color(0xFFCCCCD8),
+    accentStrong: Color(0xFFFFFFFF),
     teal: Color(0xFF00BCD4),
     success: Color(0xFF22C55E),
-    hero: Color(0xFF111116),
+    hero: Color(0xD9303030),
   );
 
   static ThemeData light() => _build(Brightness.light, _lightPalette);
@@ -224,13 +249,16 @@ class AppTheme {
         ),
       ),
       drawerTheme: DrawerThemeData(
-        backgroundColor: palette.surface,
+        backgroundColor: isDark ? palette.hero : palette.surface,
         surfaceTintColor: Colors.transparent,
         width: 330,
       ),
       cardTheme: CardThemeData(
         color: palette.surface,
-        elevation: 0,
+        elevation: isDark ? 4 : 1,
+        shadowColor: isDark
+            ? Colors.black.withValues(alpha: .18)
+            : Colors.black.withValues(alpha: .04),
         surfaceTintColor: Colors.transparent,
         margin: EdgeInsets.zero,
         clipBehavior: Clip.antiAlias,
@@ -287,10 +315,7 @@ class AppTheme {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
-          textStyle: TextStyle(
-            fontWeight: FontWeight.w900,
-            letterSpacing: 0,
-          ),
+          textStyle: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 0),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -344,6 +369,181 @@ class AppSession {
   static UserAccount? user;
 }
 
+class FcmNotificationService {
+  FcmNotificationService._();
+
+  static final instance = FcmNotificationService._();
+
+  final FlutterLocalNotificationsPlugin _local =
+      FlutterLocalNotificationsPlugin();
+  String? _token;
+  bool _ready = false;
+
+  String? get token => _token;
+
+  Future<void> initialize() async {
+    if (_ready) return;
+    const android = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const ios = DarwinInitializationSettings();
+    const settings = InitializationSettings(android: android, iOS: ios);
+    await _local.initialize(settings);
+
+    final messaging = FirebaseMessaging.instance;
+    await messaging.requestPermission(
+      alert: true,
+      badge: true,
+      sound: true,
+      provisional: false,
+    );
+    _token = await messaging.getToken();
+    await messaging.subscribeToTopic('lezzet_duraklari_genel');
+
+    FirebaseMessaging.onMessage.listen(showForegroundMessage);
+    FirebaseMessaging.onMessageOpenedApp.listen((message) {
+      debugPrint('FCM opened app: ${message.messageId}');
+    });
+    _ready = true;
+  }
+
+  Future<void> refreshToken() async {
+    try {
+      _token = await FirebaseMessaging.instance.getToken();
+    } catch (_) {}
+  }
+
+  Future<void> showForegroundMessage(RemoteMessage message) async {
+    final notification = message.notification;
+    final title = notification?.title ?? message.data['title']?.toString();
+    final body = notification?.body ?? message.data['body']?.toString();
+    if ((title == null || title.isEmpty) && (body == null || body.isEmpty)) {
+      return;
+    }
+    const details = NotificationDetails(
+      android: AndroidNotificationDetails(
+        'fcm_messages',
+        'Firebase Messages',
+        channelDescription: 'Firebase Cloud Messaging bildirimleri',
+        importance: Importance.max,
+        priority: Priority.high,
+      ),
+      iOS: DarwinNotificationDetails(),
+    );
+    await _local.show(
+      message.messageId.hashCode,
+      title ?? 'Yeni bildirim',
+      body ?? '',
+      details,
+    );
+  }
+}
+
+class CriticalAlertService {
+  final FlutterLocalNotificationsPlugin _plugin =
+      FlutterLocalNotificationsPlugin();
+  final Set<String> _sentAlerts = <String>{};
+  bool _ready = false;
+
+  Future<void> initialize() async {
+    if (_ready) return;
+    const android = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const ios = DarwinInitializationSettings();
+    const settings = InitializationSettings(android: android, iOS: ios);
+    await _plugin.initialize(settings);
+    await _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >()
+        ?.requestNotificationsPermission();
+    await _plugin
+        .resolvePlatformSpecificImplementation<
+          IOSFlutterLocalNotificationsPlugin
+        >()
+        ?.requestPermissions(alert: true, badge: true, sound: true);
+    _ready = true;
+  }
+
+  Future<void> evaluate({
+    required List<Place> places,
+    required int favoritesCount,
+    required int reviewCount,
+  }) async {
+    if (!_ready || places.isEmpty) return;
+
+    final openCount = places.where((place) => place.isOpen).length;
+    final noPhoneCount = places.where((place) => !place.hasPhone).length;
+    final lowRatedCount = places
+        .where((place) => place.rating > 0 && place.rating < 3.0)
+        .length;
+    final photoCoverage =
+        places.where((place) => place.hasPhoto).length /
+        math.max(places.length, 1);
+
+    if (openCount == 0) {
+      await _notifyOnce(
+        key: 'critical_open_zero',
+        title: 'Kritik durum: açık mekân yok',
+        body: 'Tüm mekânlar kapalı görünüyor. Veri kaynağını kontrol et.',
+      );
+    }
+    if (noPhoneCount >= 5) {
+      await _notifyOnce(
+        key: 'critical_missing_phone_$noPhoneCount',
+        title: 'Kritik veri eksiği',
+        body: '$noPhoneCount mekânda telefon bilgisi eksik.',
+      );
+    }
+    if (lowRatedCount >= 3) {
+      await _notifyOnce(
+        key: 'critical_low_rating_$lowRatedCount',
+        title: 'Kritik puan eşiği aşıldı',
+        body: '$lowRatedCount mekân 3.0 puanın altına düştü.',
+      );
+    }
+    if (photoCoverage < .35) {
+      await _notifyOnce(
+        key: 'critical_photo_coverage',
+        title: 'Fotoğraf kapsamı düşük',
+        body:
+            'Fotoğraflı mekân oranı %${(photoCoverage * 100).round()} seviyesinde.',
+      );
+    }
+    if (favoritesCount >= 10) {
+      await _notifyOnce(
+        key: 'favorites_milestone_10',
+        title: 'Favori eşiği geçildi',
+        body: '$favoritesCount favori mekan kaydettin.',
+      );
+    }
+    if (reviewCount >= 5) {
+      await _notifyOnce(
+        key: 'reviews_milestone_5',
+        title: 'Yorum aktivitesi arttı',
+        body: '$reviewCount yoruma ulastin.',
+      );
+    }
+  }
+
+  Future<void> _notifyOnce({
+    required String key,
+    required String title,
+    required String body,
+  }) async {
+    if (_sentAlerts.contains(key)) return;
+    _sentAlerts.add(key);
+    const details = NotificationDetails(
+      android: AndroidNotificationDetails(
+        'critical_thresholds',
+        'Critical Thresholds',
+        channelDescription: 'Kritik eşik ve operasyon bildirimleri',
+        importance: Importance.max,
+        priority: Priority.high,
+      ),
+      iOS: DarwinNotificationDetails(),
+    );
+    await _plugin.show(key.hashCode, title, body, details);
+  }
+}
+
 class AppShell extends StatefulWidget {
   const AppShell({
     super.key,
@@ -362,7 +562,9 @@ class _AppShellState extends State<AppShell> {
   static const int _pageSize = 5;
 
   final ApiClient _api = ApiClient();
+  final CriticalAlertService _alerts = CriticalAlertService();
   late Future<List<Place>> _future;
+  List<Place> _latestPlaces = const [];
   final Set<int> _favoriteIds = {};
   UserAccount? _user;
   String? _token;
@@ -382,12 +584,27 @@ class _AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
-    _future = _api.fetchPlaces();
+    unawaited(FcmNotificationService.instance.initialize());
+    unawaited(_alerts.initialize());
+    _future = _loadPlaces();
+  }
+
+  Future<List<Place>> _loadPlaces({bool forceRefresh = false}) async {
+    final places = await _api.fetchPlaces(forceRefresh: forceRefresh);
+    _latestPlaces = places;
+    unawaited(
+      _alerts.evaluate(
+        places: places,
+        favoritesCount: _favoriteIds.length,
+        reviewCount: _userReviews.length,
+      ),
+    );
+    return places;
   }
 
   void _reload() {
     setState(() {
-      _future = _api.fetchPlaces(forceRefresh: true);
+      _future = _loadPlaces(forceRefresh: true);
       _placePage = 0;
     });
     _refreshAccountData();
@@ -403,6 +620,13 @@ class _AppShellState extends State<AppShell> {
           _favoriteIds.remove(place.id);
         }
       });
+      unawaited(
+        _alerts.evaluate(
+          places: _latestPlaces,
+          favoritesCount: _favoriteIds.length,
+          reviewCount: _userReviews.length,
+        ),
+      );
       return;
     }
     setState(() {
@@ -410,6 +634,13 @@ class _AppShellState extends State<AppShell> {
         _favoriteIds.remove(place.id);
       }
     });
+    unawaited(
+      _alerts.evaluate(
+        places: _latestPlaces,
+        favoritesCount: _favoriteIds.length,
+        reviewCount: _userReviews.length,
+      ),
+    );
   }
 
   void _selectTab(int index) {
@@ -544,6 +775,50 @@ class _AppShellState extends State<AppShell> {
     }
   }
 
+  Future<String> _register({
+    required String username,
+    required String email,
+    required String password,
+  }) async {
+    setState(() {
+      _authBusy = true;
+      _authError = null;
+    });
+    try {
+      final message = await _api.register(
+        username: username,
+        email: email,
+        password: password,
+      );
+      await _login(username, password);
+      return message;
+    } catch (error) {
+      setState(() => _authError = error.toString());
+      rethrow;
+    } finally {
+      if (mounted) setState(() => _authBusy = false);
+    }
+  }
+
+  Future<String> _requestPasswordReset({
+    required String emailOrUsername,
+  }) async {
+    setState(() {
+      _authBusy = true;
+      _authError = null;
+    });
+    try {
+      return await _api.requestPasswordReset(
+        emailOrUsername: emailOrUsername,
+      );
+    } catch (error) {
+      setState(() => _authError = error.toString());
+      rethrow;
+    } finally {
+      if (mounted) setState(() => _authBusy = false);
+    }
+  }
+
   void _logout() {
     setState(() {
       _token = null;
@@ -568,6 +843,13 @@ class _AppShellState extends State<AppShell> {
           ..addAll(results[0] as List<int>);
         _userReviews = results[1] as List<UserReview>;
       });
+      unawaited(
+        _alerts.evaluate(
+          places: _latestPlaces,
+          favoritesCount: _favoriteIds.length,
+          reviewCount: _userReviews.length,
+        ),
+      );
     } catch (_) {
       // The profile screen keeps the session visible even if a secondary call fails.
     }
@@ -643,6 +925,8 @@ class _AppShellState extends State<AppShell> {
                 .toList(),
             reviews: _userReviews,
             onLogin: _login,
+            onRegister: _register,
+            onForgotPassword: _requestPasswordReset,
             onLogout: _logout,
             onPlacesChanged: _reload,
             onThemeModeChanged: widget.onThemeModeChanged,
@@ -656,42 +940,66 @@ class _AppShellState extends State<AppShell> {
         final favoritesMode = _tab == 3;
         final famousMode = _tab == 2;
         final profileMode = _tab == 4;
-        final brandedDarkMode = (famousMode || favoritesMode || profileMode) && context.isDark;
+        final brandedDarkMode =
+            (famousMode || favoritesMode) && context.isDark;
 
         return Scaffold(
-          backgroundColor: brandedDarkMode
+          backgroundColor: profileMode
+              ? ProfileScreenColors.background(context)
+              : brandedDarkMode
               ? FavoriteScreenColors.background(context)
               : palette.page,
           appBar: AppBar(
-            backgroundColor: brandedDarkMode
+            backgroundColor: profileMode
+                ? ProfileScreenColors.appBar(context)
+                : brandedDarkMode
                 ? FavoriteScreenColors.header(context)
                 : null,
-            foregroundColor: brandedDarkMode ? FavoriteScreenColors.text(context) : null,
+            foregroundColor: profileMode
+                ? ProfileScreenColors.text(context)
+                : brandedDarkMode
+                ? FavoriteScreenColors.text(context)
+                : null,
             surfaceTintColor: Colors.transparent,
-            shape: brandedDarkMode
+            shape: profileMode
                 ? Border(
-                    bottom: BorderSide(color: FavoriteScreenColors.border(context)),
+                    bottom: BorderSide(
+                      color: ProfileScreenColors.border(context),
+                      width: .5,
+                    ),
+                  )
+                : brandedDarkMode
+                ? Border(
+                    bottom: BorderSide(
+                      color: FavoriteScreenColors.border(context),
+                    ),
                   )
                 : null,
-            leadingWidth: isWide ? null : 68,
-            leading: isWide
+            leadingWidth: profileMode ? 56 : isWide ? null : 68,
+            leading: profileMode
+                ? Builder(
+                    builder: (context) => ProfileAppBarLeading(
+                      onPressed: () => _selectTab(0),
+                    ),
+                  )
+                : isWide
                 ? null
                 : Builder(
                     builder: (context) => Padding(
                       padding: const EdgeInsets.only(left: 12),
                       child: brandedDarkMode
                           ? FavoriteHeaderLogoButton(
-                              onPressed: () =>
-                                  Scaffold.of(context).openDrawer(),
+                              onPressed: () => _selectTab(0),
                             )
                           : AppLogoButton(
-                              onPressed: () =>
-                                  Scaffold.of(context).openDrawer(),
+                              onPressed: () => _selectTab(0),
                             ),
                     ),
                   ),
-            titleSpacing: isWide ? 0 : 6,
-            title: brandedDarkMode
+            titleSpacing: profileMode ? 6 : isWide ? 0 : 6,
+            title: profileMode
+                ? const ProfileAppBarBrand()
+                : brandedDarkMode
                 ? FavoriteHeaderBrand(
                     showLogo: isWide,
                     onTap: () => _selectTab(0),
@@ -703,7 +1011,20 @@ class _AppShellState extends State<AppShell> {
                     onTap: () => _selectTab(0),
                   ),
             actions: [
-              if (brandedDarkMode)
+              if (profileMode)
+                ProfileHeaderActions(
+                  user: _user,
+                  onReload: _reload,
+                  mode: widget.themeMode,
+                  onChanged: widget.onThemeModeChanged,
+                  authBusy: _authBusy,
+                  authError: _authError,
+                  onLogin: _login,
+                  onRegister: _register,
+                  onForgotPassword: _requestPasswordReset,
+                  onLogout: _logout,
+                )
+              else if (brandedDarkMode)
                 FavoriteHeaderActions(
                   onReload: _reload,
                   mode: widget.themeMode,
@@ -720,25 +1041,7 @@ class _AppShellState extends State<AppShell> {
               const SizedBox(width: 6),
             ],
           ),
-          drawer: isWide
-              ? null
-              : AppDrawer(
-                  selectedIndex: _tab,
-                  apiBaseUrl: ApiClient.baseUrl,
-                  placesCount: places.length,
-                  favoritesCount: _favoriteIds.length,
-                  user: _user,
-                  themeMode: widget.themeMode,
-                  onThemeModeChanged: widget.onThemeModeChanged,
-                  onSelectTab: (index) {
-                    Navigator.of(context).pop();
-                    _selectTab(index);
-                  },
-                  onReload: () {
-                    Navigator.of(context).pop();
-                    _reload();
-                  },
-                ),
+          drawer: null,
           body: ColoredBox(
             color: brandedDarkMode
                 ? FavoriteScreenColors.background(context)
@@ -765,52 +1068,15 @@ class _AppShellState extends State<AppShell> {
           ),
           bottomNavigationBar: isWide
               ? null
-              : DecoratedBox(
-                  decoration: BoxDecoration(
-                    border: brandedDarkMode
-                        ? Border(
-                            top: BorderSide(color: FavoriteScreenColors.border(context)),
-                          )
-                        : null,
-                  ),
-                  child: Theme(
-                    data: brandedDarkMode
-                        ? Theme.of(context).copyWith(
-                            navigationBarTheme: NavigationBarThemeData(
-                              backgroundColor: FavoriteScreenColors.header(context),
-                              height: 72,
-                              surfaceTintColor: Colors.transparent,
-                              indicatorColor: FavoriteScreenColors.primary(context),
-                              labelTextStyle: WidgetStateProperty.resolveWith(
-                                (states) => TextStyle(
-                                  color: states.contains(WidgetState.selected)
-                                      ? FavoriteScreenColors.text(context)
-                                      : FavoriteScreenColors.muted(context),
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 12,
-                                ),
-                              ),
-                              iconTheme: WidgetStateProperty.resolveWith(
-                                (states) => IconThemeData(
-                                  color: states.contains(WidgetState.selected)
-                                      ? FavoriteScreenColors.text(context)
-                                      : FavoriteScreenColors.muted(context),
-                                ),
-                              ),
-                            ),
-                          )
-                        : Theme.of(context),
-                    child: NavigationBar(
+              : SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+                    child: AppBottomNav(
                       selectedIndex: _tab,
-                      onDestinationSelected: _selectTab,
-                      destinations: [
-                        for (final item in navigationItems)
-                          NavigationDestination(
-                            icon: Icon(item.icon),
-                            selectedIcon: Icon(item.selectedIcon),
-                            label: item.label,
-                          ),
-                      ],
+                      items: navigationItems,
+                      brandedDarkMode: brandedDarkMode,
+                      onSelected: _selectTab,
                     ),
                   ),
                 ),
@@ -1053,7 +1319,9 @@ class FavoriteHeaderIconButton extends StatelessWidget {
         child: InkWell(
           onTap: onPressed,
           borderRadius: BorderRadius.circular(12),
-          splashColor: FavoriteScreenColors.secondary(context).withValues(alpha: .18),
+          splashColor: FavoriteScreenColors.secondary(
+            context,
+          ).withValues(alpha: .18),
           child: Container(
             width: 42,
             height: 42,
@@ -1061,7 +1329,11 @@ class FavoriteHeaderIconButton extends StatelessWidget {
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: FavoriteScreenColors.border(context)),
             ),
-            child: Icon(icon, color: FavoriteScreenColors.primary(context), size: 21),
+            child: Icon(
+              icon,
+              color: FavoriteScreenColors.primary(context),
+              size: 21,
+            ),
           ),
         ),
       ),
@@ -1386,7 +1658,10 @@ class AppDrawer extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(14, 14, 14, 20),
           children: [
-            AppBrand(apiBaseUrl: apiBaseUrl),
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: ThemeAwareLogo(size: 52),
+            ),
             const SizedBox(height: 18),
             ProfileSummary(
               user: user,
@@ -1464,6 +1739,239 @@ class AppNavItem {
   final IconData icon;
   final IconData selectedIcon;
   final String label;
+}
+
+class AppBottomNav extends StatelessWidget {
+  const AppBottomNav({
+    super.key,
+    required this.selectedIndex,
+    required this.items,
+    required this.brandedDarkMode,
+    required this.onSelected,
+  });
+
+  final int selectedIndex;
+  final List<AppNavItem> items;
+  final bool brandedDarkMode;
+  final ValueChanged<int> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final background = brandedDarkMode
+        ? FavoriteScreenColors.header(context)
+        : palette.hero.withValues(alpha: context.isDark ? .72 : .62);
+    final borderColor = brandedDarkMode
+        ? FavoriteScreenColors.border(context)
+        : Colors.white.withValues(alpha: context.isDark ? .12 : .78);
+    final outerShadow = Colors.black.withValues(
+      alpha: context.isDark ? .28 : .10,
+    );
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(30),
+      child: BackdropFilter(
+        filter: ui.ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [
+                Colors.white.withValues(alpha: context.isDark ? .14 : .55),
+                background,
+                Colors.white.withValues(alpha: context.isDark ? .05 : .30),
+              ],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(30),
+            border: Border.all(color: borderColor),
+            boxShadow: [
+              BoxShadow(
+                color: outerShadow,
+                blurRadius: 30,
+                offset: const Offset(0, 14),
+              ),
+              BoxShadow(
+                color: Colors.white.withValues(
+                  alpha: context.isDark ? .04 : .42,
+                ),
+                blurRadius: 0,
+                offset: const Offset(0, -1),
+              ),
+            ],
+          ),
+          child: Stack(
+            children: [
+              Positioned(
+                left: 18,
+                right: 18,
+                top: 0,
+                child: IgnorePointer(
+                  child: Container(
+                    height: 18,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          Colors.white.withValues(
+                            alpha: context.isDark ? .08 : .50,
+                          ),
+                          Colors.white.withValues(alpha: 0),
+                        ],
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                      ),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+              ),
+              Row(
+                children: [
+                  for (final entry in items.asMap().entries)
+                    Expanded(
+                      child: _BottomNavTile(
+                        item: entry.value,
+                        selected: entry.key == selectedIndex,
+                        brandedDarkMode: brandedDarkMode,
+                        onTap: () => onSelected(entry.key),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BottomNavTile extends StatelessWidget {
+  const _BottomNavTile({
+    required this.item,
+    required this.selected,
+    required this.brandedDarkMode,
+    required this.onTap,
+  });
+
+  final AppNavItem item;
+  final bool selected;
+  final bool brandedDarkMode;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final active = brandedDarkMode
+        ? FavoriteScreenColors.primary(context)
+        : palette.accent;
+    final foreground = selected
+        ? Colors.white
+        : brandedDarkMode
+        ? FavoriteScreenColors.muted(context)
+        : palette.muted;
+
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: selected ? 1 : 0),
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+      builder: (context, value, child) {
+        return Transform.translate(
+          offset: Offset(0, -3 * value),
+          child: child,
+        );
+      },
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(22),
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+            margin: const EdgeInsets.symmetric(horizontal: 3),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+            decoration: BoxDecoration(
+              gradient: selected
+                  ? LinearGradient(
+                      colors: [
+                        active,
+                        active.withValues(alpha: .86),
+                      ],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    )
+                  : null,
+              color: selected
+                  ? null
+                  : Colors.white.withValues(alpha: context.isDark ? .04 : .22),
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: selected
+                    ? active.withValues(alpha: .60)
+                    : Colors.white.withValues(alpha: context.isDark ? .08 : .34),
+              ),
+              boxShadow: selected
+                  ? [
+                      BoxShadow(
+                        color: active.withValues(alpha: .28),
+                        blurRadius: 18,
+                        offset: const Offset(0, 8),
+                      ),
+                    ]
+                  : const [],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 260),
+                  curve: Curves.easeOutCubic,
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? Colors.white.withValues(alpha: .18)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween(begin: 0, end: selected ? 1 : 0),
+                    duration: const Duration(milliseconds: 320),
+                    curve: Curves.easeOutBack,
+                    builder: (context, value, child) {
+                      return Transform.scale(
+                        scale: 1 + (.12 * value),
+                        child: child,
+                      );
+                    },
+                    child: Icon(
+                      selected ? item.selectedIcon : item.icon,
+                      color: foreground,
+                      size: 22,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  item.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: foreground,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -.2,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class AppSidebar extends StatelessWidget {
@@ -2275,7 +2783,7 @@ class MapPanel extends StatelessWidget {
     final light = !context.isDark;
     final center = places.isEmpty ? null : places.first;
     final query = center == null
-        ? 'Kahramanmaras'
+        ? 'Kahramanmaraş'
         : '${center.latitude},${center.longitude}';
     final url = 'https://maps.google.com/maps?q=$query&z=14&output=embed';
     return Container(
@@ -2696,11 +3204,7 @@ class HeroFeatureImage extends StatelessWidget {
                   color: palette.accent.withValues(alpha: .92),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Icon(
-                  Icons.arrow_outward,
-                  color: Colors.white,
-                  size: 18,
-                ),
+                child: Icon(Icons.arrow_outward, color: Colors.white, size: 18),
               ),
             ),
           ],
@@ -2751,7 +3255,7 @@ class MetricBox extends StatelessWidget {
   }
 }
 
-class FilterPanel extends StatelessWidget {
+class FilterPanel extends StatefulWidget {
   const FilterPanel({
     super.key,
     required this.categories,
@@ -2784,137 +3288,353 @@ class FilterPanel extends StatelessWidget {
   final VoidCallback? onApply;
 
   @override
+  State<FilterPanel> createState() => _FilterPanelState();
+}
+
+class _FilterPanelState extends State<FilterPanel> {
+  late final TextEditingController _searchController;
+
+  @override
+  void initState() {
+    super.initState();
+    _searchController = TextEditingController(text: widget.query);
+  }
+
+  @override
+  void didUpdateWidget(covariant FilterPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.query != widget.query &&
+        _searchController.text != widget.query) {
+      _searchController.text = widget.query;
+    }
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final activeCount =
+        (widget.query.trim().isNotEmpty ? 1 : 0) +
+        (widget.category.isNotEmpty ? 1 : 0) +
+        (widget.minRating > 0 ? 1 : 0) +
+        (widget.sort != PlaceSort.recommended ? 1 : 0) +
+        (widget.onlyPhoto ? 1 : 0) +
+        (widget.onlyPhone ? 1 : 0) +
+        (widget.onlyOpen ? 1 : 0);
+    final highlightStrong = palette.accent.withValues(
+      alpha: context.isDark ? .30 : .18,
+    );
     return LayoutBuilder(
       builder: (context, constraints) {
         final narrow = constraints.maxWidth < 720;
-        final title = Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        final title = AnimatedContainer(
+          duration: const Duration(milliseconds: 320),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           decoration: BoxDecoration(
-            color: palette.surfaceSoft,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: palette.border),
+            gradient: LinearGradient(
+              colors: [highlightStrong, palette.surfaceSoft],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: highlightStrong),
+            boxShadow: [
+              BoxShadow(
+                color: palette.accent.withValues(
+                  alpha: context.isDark ? .14 : .10,
+                ),
+                blurRadius: 18,
+                offset: const Offset(0, 8),
+              ),
+            ],
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Icon(Icons.tune, color: palette.accent, size: 18),
-              const SizedBox(width: 8),
-              Text(
-                'Hızlı Keşif',
-                style: TextStyle(
-                  color: palette.text,
-                  fontWeight: FontWeight.w900,
-                  fontSize: 16,
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: palette.accent.withValues(
+                    alpha: context.isDark ? .16 : .12,
+                  ),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(
+                  Icons.tune_rounded,
+                  color: palette.accent,
+                  size: 20,
                 ),
               ),
+              const SizedBox(width: 12),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Hızlı Keşif',
+                    style: TextStyle(
+                      color: palette.text,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 17,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    activeCount == 0
+                        ? 'Öne çıkan mekanları keşfet'
+                        : '$activeCount filtre aktif',
+                    style: TextStyle(
+                      color: palette.muted,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+              if (activeCount > 0) ...[
+                const SizedBox(width: 12),
+                _FilterStatPill(
+                  label: '$activeCount aktif',
+                  icon: Icons.bolt_rounded,
+                ),
+              ],
             ],
           ),
         );
         final search = TextField(
-          onChanged: onQueryChanged,
+          controller: _searchController,
+          onChanged: widget.onQueryChanged,
           textInputAction: TextInputAction.search,
-          decoration: const InputDecoration(
-            hintText: 'Arama: Mekan, adres...',
-            prefixIcon: Icon(Icons.search),
+          decoration: InputDecoration(
+            hintText: 'Arama: Mekan, adres, mutfak...',
+            prefixIcon: Icon(Icons.search_rounded, color: palette.muted),
+            suffixIcon: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              transitionBuilder: (child, animation) => ScaleTransition(
+                scale: CurvedAnimation(
+                  parent: animation,
+                  curve: Curves.easeOutBack,
+                ),
+                child: child,
+              ),
+              child: _searchController.text.trim().isEmpty
+                  ? const SizedBox.shrink()
+                  : IconButton(
+                      key: const ValueKey('clear-search'),
+                      tooltip: 'Aramayı temizle',
+                      onPressed: () {
+                        _searchController.clear();
+                        widget.onQueryChanged('');
+                        setState(() {});
+                      },
+                      icon: Icon(Icons.close_rounded, color: palette.muted),
+                    ),
+            ),
           ),
         );
 
-        return Container(
-          padding: const EdgeInsets.all(16),
-          decoration: panelDecoration(context),
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 360),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.all(18),
+          decoration: panelDecoration(context).copyWith(
+            gradient: LinearGradient(
+              colors: [
+                palette.surface,
+                palette.surfaceSoft.withValues(
+                  alpha: context.isDark ? .18 : .70,
+                ),
+              ],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            border: Border.all(color: palette.border.withValues(alpha: .9)),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (narrow) ...[
                 title,
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
                 search,
               ] else
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    title,
-                    const SizedBox(width: 12),
-                    Expanded(child: search),
+                    Expanded(flex: 5, child: title),
+                    const SizedBox(width: 14),
+                    Expanded(flex: 6, child: search),
                   ],
                 ),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: palette.accent.withValues(
+                    alpha: context.isDark ? .18 : .08,
+                  ),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: highlightStrong),
+                ),
+                child: Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: [
+                    FilterDropdown<String>(
+                      label: 'Kategori',
+                      value: widget.category,
+                      icon: Icons.grid_view_rounded,
+                      items: {
+                        '': 'Tüm Kategoriler',
+                        for (final item in widget.categories) item: item,
+                      },
+                      onChanged: widget.onCategoryChanged,
+                    ),
+                    FilterDropdown<double>(
+                      label: 'Min. Puan',
+                      value: widget.minRating,
+                      icon: Icons.star_rounded,
+                      items: {
+                        0.0: 'Tüm Puanlar',
+                        4.5: '4.5 ve üzeri',
+                        4.0: '4.0 ve üzeri',
+                        3.0: '3.0 ve üzeri',
+                      },
+                      onChanged: (value) =>
+                          widget.onFiltersChanged(minRating: value),
+                    ),
+                    FilterDropdown<PlaceSort>(
+                      label: 'Sıralama',
+                      value: widget.sort,
+                      icon: Icons.swap_vert_rounded,
+                      items: {
+                        for (final item in PlaceSort.values) item: item.label,
+                      },
+                      onChanged: (value) =>
+                          widget.onFiltersChanged(sort: value),
+                    ),
+                  ],
+                ),
+              ),
               const SizedBox(height: 14),
+              Text(
+                'Akıllı Kısayollar',
+                style: TextStyle(
+                  color: palette.text,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 14,
+                ),
+              ),
+              const SizedBox(height: 8),
               Wrap(
                 spacing: 10,
                 runSpacing: 10,
                 children: [
-                  FilterDropdown<String>(
-                    label: 'Kategori',
-                    value: category,
-                    items: {
-                      '': 'Tüm Kategoriler',
-                      for (final item in categories) item: item,
-                    },
-                    onChanged: onCategoryChanged,
+                  _FilterToggleChip(
+                    selected: widget.onlyPhoto,
+                    icon: Icons.photo_camera_outlined,
+                    label: 'Fotoğraflı',
+                    tint: palette.accent,
+                    onSelected: (value) =>
+                        widget.onFiltersChanged(onlyPhoto: value),
                   ),
-                  FilterDropdown<double>(
-                    label: 'Min. Puan',
-                    value: minRating,
-                    items: {
-                      0.0: 'Tüm Puanlar',
-                      4.5: '4.5 ve üzeri',
-                      4.0: '4.0 ve üzeri',
-                      3.0: '3.0 ve üzeri',
-                    },
-                    onChanged: (value) => onFiltersChanged(minRating: value),
+                  _FilterToggleChip(
+                    selected: widget.onlyPhone,
+                    icon: Icons.phone_outlined,
+                    label: 'Telefonu olan',
+                    tint: palette.teal,
+                    onSelected: (value) =>
+                        widget.onFiltersChanged(onlyPhone: value),
                   ),
-                  FilterDropdown<PlaceSort>(
-                    label: 'Sıralama',
-                    value: sort,
-                    items: {
-                      for (final item in PlaceSort.values) item: item.label,
-                    },
-                    onChanged: (value) => onFiltersChanged(sort: value),
+                  _FilterToggleChip(
+                    selected: widget.onlyOpen,
+                    icon: Icons.schedule_rounded,
+                    label: 'Şu an açık',
+                    tint: palette.success,
+                    onSelected: (value) =>
+                        widget.onFiltersChanged(onlyOpen: value),
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  FilterChip(
-                    selected: onlyPhoto,
-                    avatar: Icon(Icons.photo_camera_outlined, size: 18),
-                    label: const Text('Fotoğraflı'),
-                    onSelected: (value) => onFiltersChanged(onlyPhoto: value),
-                  ),
-                  FilterChip(
-                    selected: onlyPhone,
-                    avatar: Icon(Icons.phone_outlined, size: 18),
-                    label: const Text('Telefonu olan'),
-                    onSelected: (value) => onFiltersChanged(onlyPhone: value),
-                  ),
-                  FilterChip(
-                    selected: onlyOpen,
-                    avatar: Icon(Icons.schedule, size: 18),
-                    label: const Text('Şu an açık'),
-                    onSelected: (value) => onFiltersChanged(onlyOpen: value),
-                  ),
-                ],
+              const SizedBox(height: 14),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 260),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                child: activeCount == 0
+                    ? Text(
+                        'Filtre ekleyerek sonuçları daha hızlı daraltabilirsin.',
+                        key: const ValueKey('filter-hint'),
+                        style: TextStyle(
+                          color: palette.muted,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      )
+                    : Wrap(
+                        key: const ValueKey('filter-summary'),
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          if (widget.category.isNotEmpty)
+                            _FilterStatPill(
+                              label: widget.category,
+                              icon: Icons.grid_view_rounded,
+                            ),
+                          if (widget.minRating > 0)
+                            _FilterStatPill(
+                              label:
+                                  '${widget.minRating.toStringAsFixed(1)}+ puan',
+                              icon: Icons.star_rounded,
+                            ),
+                          if (widget.query.trim().isNotEmpty)
+                            _FilterStatPill(
+                              label: '"${widget.query.trim()}"',
+                              icon: Icons.search_rounded,
+                            ),
+                        ],
+                      ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
               Row(
                 children: [
                   Expanded(
                     child: FilledButton.icon(
-                      onPressed: onApply,
-                      icon: Icon(Icons.filter_alt),
+                      onPressed: widget.onApply,
+                      icon: TweenAnimationBuilder<double>(
+                        tween: Tween(begin: 0, end: activeCount > 0 ? 1 : 0),
+                        duration: const Duration(milliseconds: 420),
+                        curve: Curves.easeOutBack,
+                        builder: (context, value, child) {
+                          return Transform.scale(
+                            scale: 1 + (value * .06),
+                            child: child,
+                          );
+                        },
+                        child: const Icon(Icons.filter_alt_rounded),
+                      ),
                       label: const Text('Filtrele'),
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 15),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: OutlinedButton.icon(
-                      onPressed: onClearFilters,
-                      icon: Icon(Icons.cancel_outlined),
+                      onPressed: widget.onClearFilters,
+                      icon: const Icon(Icons.restart_alt_rounded),
                       label: const Text('Temizle'),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 15),
+                      ),
                     ),
                   ),
                 ],
@@ -2932,12 +3652,14 @@ class FilterDropdown<T> extends StatelessWidget {
     super.key,
     required this.label,
     required this.value,
+    required this.icon,
     required this.items,
     required this.onChanged,
   });
 
   final String label;
   final T value;
+  final IconData icon;
   final Map<T, String> items;
   final ValueChanged<T> onChanged;
 
@@ -2950,25 +3672,180 @@ class FilterDropdown<T> extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            label.toUpperCase(),
-            style: TextStyle(
-              color: palette.muted,
-              fontWeight: FontWeight.w900,
-              fontSize: 12,
+          Row(
+            children: [
+              Icon(icon, size: 14, color: palette.accent),
+              const SizedBox(width: 6),
+              Text(
+                label.toUpperCase(),
+                style: TextStyle(
+                  color: palette.muted,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 12,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 280),
+            curve: Curves.easeOutCubic,
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            decoration: BoxDecoration(
+              color: palette.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: palette.border),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(
+                    alpha: context.isDark ? .12 : .04,
+                  ),
+                  blurRadius: 14,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: DropdownButtonFormField<T>(
+              initialValue: value,
+              isExpanded: true,
+              icon: Icon(
+                Icons.keyboard_arrow_down_rounded,
+                color: palette.muted,
+              ),
+              decoration: const InputDecoration(
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 14,
+                ),
+              ),
+              items: [
+                for (final entry in items.entries)
+                  DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+              ],
+              onChanged: (next) {
+                if (next != null) onChanged(next);
+              },
             ),
           ),
-          const SizedBox(height: 6),
-          DropdownButtonFormField<T>(
-            initialValue: value,
-            isExpanded: true,
-            items: [
-              for (final entry in items.entries)
-                DropdownMenuItem(value: entry.key, child: Text(entry.value)),
-            ],
-            onChanged: (next) {
-              if (next != null) onChanged(next);
-            },
+        ],
+      ),
+    );
+  }
+}
+
+class _FilterToggleChip extends StatelessWidget {
+  const _FilterToggleChip({
+    required this.selected,
+    required this.icon,
+    required this.label,
+    required this.tint,
+    required this.onSelected,
+  });
+
+  final bool selected;
+  final IconData icon;
+  final String label;
+  final Color tint;
+  final ValueChanged<bool> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final background = selected
+        ? tint.withValues(alpha: context.isDark ? .18 : .12)
+        : palette.surface;
+    final border = selected ? tint.withValues(alpha: .45) : palette.border;
+    final foreground = selected ? tint : palette.text;
+    return AnimatedScale(
+      scale: selected ? 1 : .98,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutBack,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: border),
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: tint.withValues(alpha: .14),
+                    blurRadius: 18,
+                    offset: const Offset(0, 8),
+                  ),
+                ]
+              : const [],
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: () => onSelected(!selected),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 220),
+                  transitionBuilder: (child, animation) =>
+                      ScaleTransition(scale: animation, child: child),
+                  child: Icon(
+                    selected ? Icons.check_circle_rounded : icon,
+                    key: ValueKey(selected),
+                    size: 18,
+                    color: foreground,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: foreground,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FilterStatPill extends StatelessWidget {
+  const _FilterStatPill({required this.label, required this.icon});
+
+  final String label;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: palette.accent.withValues(alpha: context.isDark ? .16 : .08),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: palette.accent.withValues(alpha: context.isDark ? .26 : .18),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 15, color: palette.accent),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: TextStyle(
+              color: palette.accentStrong,
+              fontWeight: FontWeight.w800,
+              fontSize: 12,
+            ),
           ),
         ],
       ),
@@ -3651,6 +4528,16 @@ class ApiErrorPanel extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           SelectableText(
+            'API: ${ApiClient.baseUrl}',
+            style: TextStyle(color: palette.muted, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          SelectableText(
+            'Hata: $error',
+            style: TextStyle(color: palette.text, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 10),
+          SelectableText(
             'python manage.py runserver 0.0.0.0:8000',
             style: TextStyle(color: palette.text, fontWeight: FontWeight.w800),
           ),
@@ -3661,2113 +4548,6 @@ class ApiErrorPanel extends StatelessWidget {
             label: const Text('Tekrar dene'),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class RoutePage extends StatefulWidget {
-  const RoutePage({
-    super.key,
-    required this.places,
-    required this.isLoading,
-    required this.error,
-    required this.onReload,
-  });
-
-  final List<Place> places;
-  final bool isLoading;
-  final String? error;
-  final VoidCallback onReload;
-
-  @override
-  State<RoutePage> createState() => _RoutePageState();
-}
-
-class _RoutePageState extends State<RoutePage> {
-  String _hours = '2_4';
-  String _style = 'klasik';
-  int _routeSeed = nextRouteSeed();
-  int _routeVersion = 0;
-  List<RouteStop> _route = [];
-  UserLocation? _location;
-  bool _locating = true;
-  String? _locationError;
-
-  @override
-  void initState() {
-    super.initState();
-    _route = buildRoute(widget.places, _style, hours: _hours, seed: _routeSeed);
-    _loadLocation();
-  }
-
-  @override
-  void didUpdateWidget(covariant RoutePage oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.places != widget.places) {
-      _refreshRoute();
-    }
-  }
-
-  void _createRoute() {
-    if (widget.places.isEmpty) {
-      widget.onReload();
-      return;
-    }
-    _refreshRoute(reshuffle: true);
-  }
-
-  void _refreshRoute({bool reshuffle = false}) {
-    setState(() {
-      if (reshuffle) {
-        _routeSeed = nextRouteSeed();
-      }
-      _routeVersion++;
-      _route = buildRoute(
-        widget.places,
-        _style,
-        hours: _hours,
-        origin: _location,
-        seed: _routeSeed,
-      );
-    });
-  }
-
-  Future<void> _loadLocation() async {
-    setState(() {
-      _locating = true;
-      _locationError = null;
-    });
-    try {
-      final location = await getCurrentUserLocation();
-      if (!mounted) return;
-      setState(() {
-        _location = location;
-        _routeVersion++;
-        _route = buildRoute(
-          widget.places,
-          _style,
-          hours: _hours,
-          origin: location,
-          seed: _routeSeed,
-        );
-      });
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _locationError = error.toString();
-        _routeVersion++;
-        _route = buildRoute(
-          widget.places,
-          _style,
-          hours: _hours,
-          seed: _routeSeed,
-        );
-      });
-    } finally {
-      if (mounted) setState(() => _locating = false);
-    }
-  }
-
-  void _setHours(String value) {
-    setState(() {
-      _hours = value;
-      _routeVersion++;
-      _route = buildRoute(
-        widget.places,
-        _style,
-        hours: value,
-        origin: _location,
-        seed: _routeSeed,
-      );
-    });
-  }
-
-  void _setStyle(String value) {
-    setState(() {
-      _style = value;
-      _routeVersion++;
-      _route = buildRoute(
-        widget.places,
-        value,
-        hours: _hours,
-        origin: _location,
-        seed: _routeSeed,
-      );
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-
-    return SafeArea(
-      top: false,
-      child: ListView(
-        padding: const EdgeInsets.all(18),
-        children: [
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: panelDecoration(context),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Rotam',
-                        style: Theme.of(context).textTheme.displaySmall
-                            ?.copyWith(
-                              color: palette.text,
-                              fontWeight: FontWeight.w900,
-                            ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Vaktine ve lezzet tarzına göre seçilmiş duraklarla akıcı bir keşif planı.',
-                        style: TextStyle(
-                          color: palette.muted,
-                          fontWeight: FontWeight.w700,
-                          height: 1.4,
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          RouteStatusPill(
-                            icon: _location == null
-                                ? Icons.location_searching
-                                : Icons.my_location,
-                            text: _locating
-                                ? 'Konum aranıyor'
-                                : _location == null
-                                ? 'Merkez bazlı'
-                                : 'Konum aktif',
-                          ),
-                          RouteStatusPill(
-                            icon: Icons.restaurant_menu,
-                            text: routeStyleLabel(_style),
-                          ),
-                          RouteStatusPill(
-                            icon: Icons.timer_outlined,
-                            text: '${routeHourLabel(_hours)} saat',
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                CircleAvatar(
-                  radius: 40,
-                  backgroundColor: palette.accent.withValues(alpha: .18),
-                  child: Icon(Icons.signpost, color: palette.accent, size: 42),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: RouteMetric(
-                  label: 'Durak',
-                  value: '${_route.length}',
-                  caption: 'Planlanan nokta',
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: RouteMetric(
-                  label: 'Mesafe',
-                  value: routeDistance(_route).toStringAsFixed(1),
-                  caption: 'Yaklaşık km',
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: RouteMetric(
-                  label: 'Tarz',
-                  value: routeStyleLabel(_style),
-                  caption: routeHourLabel(_hours),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          RouteStyleSelector(value: _style, onChanged: _setStyle),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: panelDecoration(context),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: FilterDropdown<String>(
-                        label: 'Vakit',
-                        value: _hours,
-                        items: const {
-                          '1_2': '1-2 saat',
-                          '2_4': '2-4 saat',
-                          '4_plus': '4+ saat',
-                        },
-                        onChanged: _setHours,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: FilterDropdown<String>(
-                        label: 'Lezzet Tarzı',
-                        value: _style,
-                        items: const {
-                          'klasik': 'Klasik Gurme',
-                          'kahvalti': 'Kahvaltı',
-                          'tatli': 'Tatlı',
-                          'kahve': 'Kahve',
-                          'sokak': 'Sokak Lezzeti',
-                        },
-                        onChanged: _setStyle,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed: _createRoute,
-                  icon: TweenAnimationBuilder<double>(
-                    key: ValueKey(_routeVersion),
-                    tween: Tween(begin: 0, end: 1),
-                    duration: const Duration(milliseconds: 520),
-                    curve: Curves.easeOutBack,
-                    builder: (context, value, child) {
-                      return Transform.rotate(
-                        angle: value * math.pi * 1.6,
-                        child: child,
-                      );
-                    },
-                    child: Icon(Icons.auto_awesome),
-                  ),
-                  label: const Text('Rotayı Yenile'),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(50),
-                  ),
-                ),
-                if (_locationError != null) ...[
-                  const SizedBox(height: 8),
-                  RouteNotice(
-                    icon: Icons.info_outline,
-                    text:
-                        'Konum alınamadı, rota şehir merkezinden hesaplandı. $_locationError',
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-          RoutePlan(
-            route: _route,
-            isLoading: widget.isLoading,
-            error: widget.error,
-            hasPlaces: widget.places.isNotEmpty,
-            origin: _location,
-            animationKey: _routeVersion,
-            onReload: widget.onReload,
-            onCreateRoute: _createRoute,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class RouteStatusPill extends StatelessWidget {
-  const RouteStatusPill({super.key, required this.icon, required this.text});
-
-  final IconData icon;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: palette.surfaceSoft,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: palette.border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 16, color: palette.accent),
-          const SizedBox(width: 6),
-          Text(
-            text,
-            style: TextStyle(
-              color: palette.text,
-              fontSize: 12,
-              fontWeight: FontWeight.w900,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class RouteNotice extends StatelessWidget {
-  const RouteNotice({super.key, required this.icon, required this.text});
-
-  final IconData icon;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: palette.accent.withValues(alpha: context.isDark ? .16 : .08),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: palette.accent.withValues(alpha: .24)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: palette.accent, size: 18),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              text,
-              style: TextStyle(
-                color: palette.text,
-                fontWeight: FontWeight.w700,
-                height: 1.35,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class RouteMetric extends StatelessWidget {
-  const RouteMetric({
-    super.key,
-    required this.label,
-    required this.value,
-    required this.caption,
-  });
-
-  final String label;
-  final String value;
-  final String caption;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: panelDecoration(context),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label.toUpperCase(),
-            style: TextStyle(
-              color: palette.muted,
-              fontWeight: FontWeight.w900,
-              fontSize: 12,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            value,
-            style: TextStyle(
-              color: palette.text,
-              fontWeight: FontWeight.w900,
-              fontSize: 25,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(caption, style: TextStyle(color: palette.muted)),
-        ],
-      ),
-    );
-  }
-}
-
-class RouteStyleSelector extends StatelessWidget {
-  const RouteStyleSelector({
-    super.key,
-    required this.value,
-    required this.onChanged,
-  });
-
-  final String value;
-  final ValueChanged<String> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final options = const [
-      RouteStyleOption(
-        value: 'klasik',
-        icon: Icons.restaurant_menu,
-        title: 'Klasik',
-        subtitle: 'Fırın, restoran, tatlı',
-      ),
-      RouteStyleOption(
-        value: 'kahvalti',
-        icon: Icons.free_breakfast,
-        title: 'Kahvaltı',
-        subtitle: 'Fırın, kahvaltı, kafe',
-      ),
-      RouteStyleOption(
-        value: 'tatli',
-        icon: Icons.cake,
-        title: 'Tatlı',
-        subtitle: 'Tatlıcı, dondurma, kahve',
-      ),
-      RouteStyleOption(
-        value: 'kahve',
-        icon: Icons.coffee,
-        title: 'Kahve',
-        subtitle: 'Kafe ve sakin mola',
-      ),
-      RouteStyleOption(
-        value: 'sokak',
-        icon: Icons.local_fire_department,
-        title: 'Sokak',
-        subtitle: 'Döner, kebap, hızlı durak',
-      ),
-    ];
-    return SizedBox(
-      height: 108,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: options.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 10),
-        itemBuilder: (context, index) {
-          final option = options[index];
-          return SizedBox(
-            width: 180,
-            child: RouteStyleCard(
-              option: option,
-              selected: option.value == value,
-              onTap: () => onChanged(option.value),
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class RouteStyleOption {
-  const RouteStyleOption({
-    required this.value,
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-  });
-
-  final String value;
-  final IconData icon;
-  final String title;
-  final String subtitle;
-}
-
-class RouteStyleCard extends StatelessWidget {
-  const RouteStyleCard({
-    super.key,
-    required this.option,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final RouteStyleOption option;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Material(
-      color: selected
-          ? palette.accent.withValues(alpha: context.isDark ? .18 : .1)
-          : palette.surface,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: selected ? palette.accent : palette.border,
-              width: selected ? 1.4 : 1,
-            ),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: palette.accent.withValues(alpha: .14),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(option.icon, color: palette.accent, size: 21),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      option.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: palette.text,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      option.subtitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: palette.muted,
-                        fontSize: 12,
-                        height: 1.2,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class RoutePresetGrid extends StatelessWidget {
-  const RoutePresetGrid({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final presets = const [
-      (
-        Icons.free_breakfast,
-        'Kahvaltı Rotası',
-        'Fırından başlayıp sakin kafe durağıyla tamamlanan sabah akışı.',
-      ),
-      (
-        Icons.cake,
-        'Tatlı Rotası',
-        'Tatlıcı, dondurma ve kahve odaklı keyifli bir lezzet turu.',
-      ),
-      (
-        Icons.coffee,
-        'Kahve Rotası',
-        'Kafe ağırlıklı, kısa molalarla yenilenen şehir keşfi.',
-      ),
-    ];
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final narrow = constraints.maxWidth < 760;
-        final cards = presets
-            .map((p) => RoutePreset(icon: p.$1, title: p.$2, text: p.$3))
-            .toList();
-        if (narrow) {
-          return Column(
-            children: [
-              for (final card in cards)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: card,
-                ),
-            ],
-          );
-        }
-        return Row(
-          children: [
-            for (final card in cards)
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(right: 10),
-                  child: card,
-                ),
-              ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class RoutePreset extends StatelessWidget {
-  const RoutePreset({
-    super.key,
-    required this.icon,
-    required this.title,
-    required this.text,
-  });
-
-  final IconData icon;
-  final String title;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: panelDecoration(context),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: palette.accent),
-          const SizedBox(height: 10),
-          Text(
-            title,
-            style: TextStyle(
-              color: palette.text,
-              fontWeight: FontWeight.w900,
-              fontSize: 16,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(text, style: TextStyle(color: palette.muted, height: 1.35)),
-        ],
-      ),
-    );
-  }
-}
-
-class RoutePlan extends StatelessWidget {
-  const RoutePlan({
-    super.key,
-    required this.route,
-    required this.isLoading,
-    required this.error,
-    required this.hasPlaces,
-    required this.origin,
-    required this.animationKey,
-    required this.onReload,
-    required this.onCreateRoute,
-  });
-
-  final List<RouteStop> route;
-  final bool isLoading;
-  final String? error;
-  final bool hasPlaces;
-  final UserLocation? origin;
-  final int animationKey;
-  final VoidCallback onReload;
-  final VoidCallback onCreateRoute;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: panelDecoration(context),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Durak Planı',
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(
-              color: palette.text,
-              fontWeight: FontWeight.w900,
-            ),
-          ),
-          if (route.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            FilledButton.icon(
-              onPressed: () =>
-                  launchExternal(routeDirectionsUrl(route, origin: origin)),
-              icon: Icon(Icons.map),
-              label: const Text('Haritada Rotayı Aç'),
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(46),
-              ),
-            ),
-          ],
-          const SizedBox(height: 12),
-          if (isLoading)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: palette.surfaceSoft,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: palette.border),
-              ),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2.4,
-                      color: palette.accent,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Mekanlar yükleniyor, rota birazdan hazırlanacak.',
-                      style: TextStyle(color: palette.muted),
-                    ),
-                  ),
-                ],
-              ),
-            )
-          else if (error != null)
-            RouteEmptyState(
-              icon: Icons.cloud_off_outlined,
-              text: 'Mekanlar alınamadı: $error',
-              actionLabel: 'Tekrar dene',
-              onAction: onReload,
-            )
-          else if (!hasPlaces)
-            RouteEmptyState(
-              icon: Icons.storefront_outlined,
-              text: 'Rota oluşturmak için önce mekan listesi gerekiyor.',
-              actionLabel: 'Mekanları yükle',
-              onAction: onReload,
-            )
-          else if (route.isEmpty)
-            RouteEmptyState(
-              icon: Icons.route_outlined,
-              text:
-                  'Rota oluşturulamadı. Vakit veya tarz seçimini değiştirip tekrar dene.',
-              actionLabel: 'Rotayı oluştur',
-              onAction: onCreateRoute,
-            )
-          else
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 360),
-              switchInCurve: Curves.easeOutCubic,
-              switchOutCurve: Curves.easeInCubic,
-              transitionBuilder: (child, animation) {
-                final offset = Tween(
-                  begin: const Offset(0, .04),
-                  end: Offset.zero,
-                ).animate(animation);
-                return FadeTransition(
-                  opacity: animation,
-                  child: SlideTransition(position: offset, child: child),
-                );
-              },
-              child: Column(
-                key: ValueKey(routeAnimationSignature(route, animationKey)),
-                children: [
-                  ...route.asMap().entries.map(
-                    (entry) => RouteStopTile(
-                      index: entry.key,
-                      stop: entry.value,
-                      animationKey: animationKey,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class RouteStopTile extends StatelessWidget {
-  const RouteStopTile({
-    super.key,
-    required this.index,
-    required this.stop,
-    required this.animationKey,
-  });
-
-  final int index;
-  final RouteStop stop;
-  final int animationKey;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return TweenAnimationBuilder<double>(
-      key: ValueKey('$animationKey-${stop.place.id}-$index'),
-      tween: Tween(begin: 0, end: 1),
-      duration: Duration(milliseconds: 360 + index * 90),
-      curve: Curves.easeOutCubic,
-      builder: (context, value, child) {
-        return Opacity(
-          opacity: value,
-          child: Transform.translate(
-            offset: Offset(0, (1 - value) * 18),
-            child: child,
-          ),
-        );
-      },
-      child: ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: CircleAvatar(
-          backgroundColor: palette.accent.withValues(alpha: .16),
-          child: Text(
-            '${index + 1}',
-            style: TextStyle(
-              color: palette.accent,
-              fontWeight: FontWeight.w900,
-            ),
-          ),
-        ),
-        title: Text(
-          stop.stage,
-          style: TextStyle(color: palette.text, fontWeight: FontWeight.w900),
-        ),
-        subtitle: Text(
-          '${stop.place.name} · '
-          '${stop.distanceFromPrevious.toStringAsFixed(1)} km\n'
-          '${stop.place.address}',
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-        isThreeLine: true,
-        trailing: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Text(
-              '+${formatRouteMinutes(stop.arrivalMinutes)}',
-              style: TextStyle(
-                color: palette.accent,
-                fontWeight: FontWeight.w900,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '${stop.travelMinutes} dk yol',
-              style: TextStyle(color: palette.muted, fontSize: 12),
-            ),
-          ],
-        ),
-        onTap: () => openDetail(context, stop.place),
-      ),
-    );
-  }
-}
-
-class RouteEmptyState extends StatelessWidget {
-  const RouteEmptyState({
-    super.key,
-    required this.icon,
-    required this.text,
-    required this.actionLabel,
-    required this.onAction,
-  });
-
-  final IconData icon;
-  final String text;
-  final String actionLabel;
-  final VoidCallback onAction;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: palette.surfaceSoft,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: palette.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, color: palette.accent),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(text, style: TextStyle(color: palette.muted)),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: onAction,
-              icon: Icon(Icons.refresh, size: 18),
-              label: Text(actionLabel),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class RouteStop {
-  const RouteStop({
-    required this.stage,
-    required this.place,
-    required this.distanceFromPrevious,
-    required this.travelMinutes,
-    required this.arrivalMinutes,
-    required this.stayMinutes,
-  });
-
-  final String stage;
-  final Place place;
-  final double distanceFromPrevious;
-  final int travelMinutes;
-  final int arrivalMinutes;
-  final int stayMinutes;
-}
-
-List<RouteStop> buildRoute(
-  List<Place> places,
-  String style, {
-  required String hours,
-  UserLocation? origin,
-  int seed = 0,
-}) {
-  final categoryFlow = routeCategoryFlow(style);
-  final stages = ['Başlangıç', 'Ana Durak', 'Tatlı / Kahve'];
-  final indexedPlaces = places.indexed.toList();
-  final used = <int>{};
-  final route = <RouteStop>[];
-  var currentLatitude = origin?.latitude ?? 37.5753;
-  var currentLongitude = origin?.longitude ?? 36.9228;
-  var elapsedMinutes = 0;
-  for (var index = 0; index < stages.length; index++) {
-    final stage = stages[index];
-    final stageCategories = categoryFlow[index];
-    final preferred =
-        indexedPlaces
-            .where(
-              (candidate) =>
-                  !used.contains(candidate.$1) &&
-                  routeCategoryMatches(candidate.$2.category, stageCategories),
-            )
-            .toList()
-          ..sort(
-            (a, b) => compareRoutePlaces(
-              a.$2,
-              b.$2,
-              currentLatitude,
-              currentLongitude,
-            ),
-          );
-    final fallback =
-        indexedPlaces
-            .where((candidate) => !used.contains(candidate.$1))
-            .toList()
-          ..sort(
-            (a, b) => compareRoutePlaces(
-              a.$2,
-              b.$2,
-              currentLatitude,
-              currentLongitude,
-            ),
-          );
-    final candidate = pickRouteCandidate(
-      preferred.isNotEmpty ? preferred : fallback,
-      stageIndex: index,
-      seed: seed,
-    );
-    if (candidate == null) continue;
-    final place = candidate.$2;
-    final distance = distanceKm(
-      currentLatitude,
-      currentLongitude,
-      place.latitude,
-      place.longitude,
-    );
-    final travelMinutes = estimateTravelMinutes(distance);
-    final arrivalMinutes = elapsedMinutes + travelMinutes;
-    final stayMinutes = routeStayMinutes(hours, route.length);
-    used.add(candidate.$1);
-    route.add(
-      RouteStop(
-        stage: stage,
-        place: place,
-        distanceFromPrevious: distance,
-        travelMinutes: travelMinutes,
-        arrivalMinutes: arrivalMinutes,
-        stayMinutes: stayMinutes,
-      ),
-    );
-    elapsedMinutes = arrivalMinutes + stayMinutes;
-    if (place.latitude != 0 && place.longitude != 0) {
-      currentLatitude = place.latitude;
-      currentLongitude = place.longitude;
-    }
-  }
-  return route;
-}
-
-(int, Place)? pickRouteCandidate(
-  List<(int, Place)> candidates, {
-  required int stageIndex,
-  required int seed,
-}) {
-  if (candidates.isEmpty) return null;
-  final windowSize = math.min(candidates.length, stageIndex == 0 ? 8 : 6);
-  final random = math.Random(seed + stageIndex * 9973 + candidates.length * 37);
-  final index = random.nextInt(windowSize);
-  return candidates[index];
-}
-
-List<List<String>> routeCategoryFlow(String style) {
-  return switch (style) {
-    'kahvalti' => [
-      ['Fırın', 'Kahvaltı'],
-      ['Kahvaltı', 'Kafe'],
-      ['Kafe', 'Tatlıcı'],
-    ],
-    'tatli' => [
-      ['Restoran', 'Kafe'],
-      ['Tatlıcı', 'Dondurma'],
-      ['Kafe', 'Tatlıcı'],
-    ],
-    'kahve' => [
-      ['Kafe', 'Kahve'],
-      ['Tatlıcı', 'Kafe'],
-      ['Kafe', 'Restoran'],
-    ],
-    'sokak' => [
-      ['Sokak Lezzeti', 'Döner', 'Kebap'],
-      ['Döner', 'Kebap', 'Restoran'],
-      ['Tatlıcı', 'Kafe'],
-    ],
-    _ => [
-      ['Fırın', 'Kahvaltı', 'Kafe'],
-      ['Restoran', 'Kebap', 'Döner'],
-      ['Tatlıcı', 'Kafe'],
-    ],
-  };
-}
-
-bool routeCategoryMatches(String category, List<String> targets) {
-  final normalizedCategory = normalizeRouteText(category);
-  return targets.any(
-    (target) => normalizedCategory.contains(normalizeRouteText(target)),
-  );
-}
-
-String normalizeRouteText(String value) {
-  return value
-      .replaceAll('İ', 'i')
-      .toLowerCase()
-      .replaceAll('ı', 'i')
-      .replaceAll('ğ', 'g')
-      .replaceAll('ü', 'u')
-      .replaceAll('ş', 's')
-      .replaceAll('ö', 'o')
-      .replaceAll('ç', 'c')
-      .replaceAll('â', 'a')
-      .replaceAll('î', 'i')
-      .replaceAll('û', 'u');
-}
-
-double routeDistance(List<RouteStop> route) {
-  return route.fold(0, (total, stop) => total + stop.distanceFromPrevious);
-}
-
-int nextRouteSeed() => DateTime.now().microsecondsSinceEpoch & 0x3fffffff;
-
-String routeDirectionsUrl(List<RouteStop> route, {UserLocation? origin}) {
-  if (route.isEmpty) return 'https://www.google.com/maps';
-
-  final firstStop = route.first.place;
-  final lastStop = route.last.place;
-  final waypoints = route.length > 2
-      ? route.sublist(1, route.length - 1).map((stop) {
-          return routePlaceQuery(stop.place);
-        }).toList()
-      : <String>[];
-
-  final queryParameters = <String, String>{
-    'api': '1',
-    'travelmode': 'driving',
-    'origin': origin == null
-        ? routePlaceQuery(firstStop)
-        : '${origin.latitude},${origin.longitude}',
-    'destination': routePlaceQuery(lastStop),
-    if (waypoints.isNotEmpty) 'waypoints': waypoints.join('|'),
-  };
-
-  return Uri.https('www.google.com', '/maps/dir/', queryParameters).toString();
-}
-
-String routePlaceQuery(Place place) {
-  if (place.latitude != 0 && place.longitude != 0) {
-    return '${place.latitude},${place.longitude}';
-  }
-  return [
-    place.name,
-    place.address,
-  ].where((item) => item.isNotEmpty).join(', ');
-}
-
-String routeAnimationSignature(List<RouteStop> route, int animationKey) {
-  final stops = route.map((stop) => '${stop.stage}:${stop.place.id}').join('|');
-  return '$animationKey:$stops';
-}
-
-int compareRoutePlaces(Place a, Place b, double latitude, double longitude) {
-  final distanceCompare = distanceKm(
-    latitude,
-    longitude,
-    a.latitude,
-    a.longitude,
-  ).compareTo(distanceKm(latitude, longitude, b.latitude, b.longitude));
-  if (distanceCompare != 0) return distanceCompare;
-  return b.rating.compareTo(a.rating);
-}
-
-int estimateTravelMinutes(double distanceKm) {
-  if (distanceKm >= 9999) return 0;
-  return math.max(5, (distanceKm / 24 * 60).round() + 4);
-}
-
-int routeStayMinutes(String hours, int index) {
-  final base = switch (hours) {
-    '1_2' => 22,
-    '4_plus' => 58,
-    _ => 38,
-  };
-  if (index == 1) return base + 12;
-  return base;
-}
-
-String formatRouteMinutes(int minutes) {
-  if (minutes < 60) return '$minutes dk';
-  final hours = minutes ~/ 60;
-  final rest = minutes % 60;
-  if (rest == 0) return '$hours sa';
-  return '$hours sa $rest dk';
-}
-
-String routeStyleLabel(String style) {
-  return switch (style) {
-    'kahvalti' => 'Kahvaltı',
-    'tatli' => 'Tatlı',
-    'kahve' => 'Kahve',
-    'sokak' => 'Sokak',
-    _ => 'Klasik',
-  };
-}
-
-String routeHourLabel(String hours) {
-  return switch (hours) {
-    '1_2' => '1-2',
-    '4_plus' => '4+',
-    _ => '2-4',
-  };
-}
-
-class FamousFlavorColors {
-  static Color bgPage(BuildContext context) => context.palette.page;
-  static Color bgCard(BuildContext context) => context.palette.surface;
-  static Color bgHeader(BuildContext context) => context.palette.surface;
-  static Color borderCard(BuildContext context) => context.palette.border;
-  static Color accentOrange(BuildContext context) => context.palette.accent;
-  static Color textPrimary(BuildContext context) => context.palette.text;
-  static Color textMuted(BuildContext context) => context.palette.muted;
-}
-
-class FamousFlavor {
-  const FamousFlavor({required this.name, required this.description});
-
-  final String name;
-  final String description;
-}
-
-class FamousFoodsPage extends StatelessWidget {
-  const FamousFoodsPage({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final foods = const [
-      FamousFlavor(
-        name: 'Maraş Dondurması',
-        description: 'Keçi sütü ve salep dokusuyla şehrin imza tatlısı.',
-      ),
-      FamousFlavor(
-        name: 'Maraş Tarhanası',
-        description: 'Çerez, çorba ve kızartma olarak sevilen yöresel lezzet.',
-      ),
-      FamousFlavor(
-        name: 'Eli Böğründe',
-        description: 'Kuzu eti, domates, biber ve soğanın tepside buluşması.',
-      ),
-      FamousFlavor(
-        name: 'Sömelek Köfte',
-        description: 'İnce bulgur ve baharatla hazırlanan geleneksel köfte.',
-      ),
-      FamousFlavor(
-        name: 'Acem Pilavı',
-        description: 'Et, pirinç, havuç ve baharat dengesiyle özel gün pilavı.',
-      ),
-      FamousFlavor(
-        name: 'Maraş Çöreği',
-        description: 'Baharatlı kokusu ve çayla uyumuyla klasik hamur işi.',
-      ),
-    ];
-
-    return SafeArea(
-      top: false,
-      child: ColoredBox(
-        color: FamousFlavorColors.bgPage(context),
-        child: CustomScrollView(
-          physics: const BouncingScrollPhysics(),
-          slivers: [
-            const SliverToBoxAdapter(child: FamousFlavorTitle()),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-              sliver: SliverList.builder(
-                itemCount: foods.length,
-                itemBuilder: (context, index) {
-                  return DelayedFadeSlide(
-                    delay: Duration(milliseconds: index * 100 + 200),
-                    child: FamousFlavorCard(item: foods[index]),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class FamousFlavorTitle extends StatelessWidget {
-  const FamousFlavorTitle({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return DelayedFadeSlide(
-      delay: const Duration(milliseconds: 100),
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(16, 20, 16, 6),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: FamousFlavorColors.accentOrange(context),
-                    borderRadius: BorderRadius.all(Radius.circular(2)),
-                  ),
-                  child: SizedBox(width: 4, height: 24),
-                ),
-                SizedBox(width: 10),
-                Text(
-                  'Meşhur Lezzetler',
-                  style: TextStyle(
-                    color: FamousFlavorColors.textPrimary(context),
-                    fontSize: 22,
-                    fontWeight: FontWeight.w900,
-                    height: 1.15,
-                  ),
-                ),
-              ],
-            ),
-            SizedBox(height: 6),
-            Padding(
-              padding: EdgeInsets.only(left: 14),
-              child: Text(
-                'Kahramanmaraş mutfağından öne çıkan tatlar.',
-                style: TextStyle(
-                  color: FamousFlavorColors.textMuted(context),
-                  fontSize: 13,
-                  height: 1.4,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class FamousFlavorCard extends StatefulWidget {
-  const FamousFlavorCard({super.key, required this.item});
-
-  final FamousFlavor item;
-
-  @override
-  State<FamousFlavorCard> createState() => _FamousFlavorCardState();
-}
-
-class _FamousFlavorCardState extends State<FamousFlavorCard> {
-  bool _pressed = false;
-  bool _expanded = false;
-
-  void _release({bool toggle = false}) {
-    setState(() {
-      _pressed = false;
-      if (toggle) _expanded = !_expanded;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTapDown: (_) => setState(() => _pressed = true),
-      onTapCancel: _release,
-      onTapUp: (_) => _release(toggle: true),
-      child: AnimatedScale(
-        scale: _pressed ? .97 : 1,
-        duration: const Duration(milliseconds: 120),
-        curve: Curves.easeOut,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 250),
-          curve: Curves.easeInOut,
-          margin: const EdgeInsets.only(bottom: 10),
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: _expanded
-                ? FamousFlavorColors.accentOrange(context).withValues(alpha: .08)
-                : FamousFlavorColors.bgCard(context),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: _expanded
-                  ? FamousFlavorColors.accentOrange(context).withValues(alpha: .4)
-                  : FamousFlavorColors.borderCard(context),
-            ),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 250),
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: FamousFlavorColors.accentOrange(context).withValues(
-                    alpha: _expanded ? .2 : .1,
-                  ),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: FamousFlavorColors.accentOrange(context).withValues(
-                      alpha: _expanded ? .5 : .2,
-                    ),
-                  ),
-                ),
-                child: Icon(
-                  Icons.restaurant_menu,
-                  size: 20,
-                  color: FamousFlavorColors.accentOrange(context),
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      widget.item.name,
-                      style: TextStyle(
-                        color: FamousFlavorColors.textPrimary(context),
-                        fontSize: 15,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    AnimatedCrossFade(
-                      duration: const Duration(milliseconds: 250),
-                      crossFadeState: _expanded
-                          ? CrossFadeState.showSecond
-                          : CrossFadeState.showFirst,
-                      firstChild: Text(
-                        widget.item.description,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: FamousFlavorColors.textMuted(context),
-                          fontSize: 12,
-                          height: 1.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      secondChild: Text(
-                        widget.item.description,
-                        style: TextStyle(
-                          color: FamousFlavorColors.textMuted(context).withValues(
-                            alpha: .9,
-                          ),
-                          fontSize: 12,
-                          height: 1.6,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              AnimatedRotation(
-                turns: _expanded ? .5 : 0,
-                duration: const Duration(milliseconds: 250),
-                child: Icon(
-                  Icons.keyboard_arrow_down,
-                  size: 18,
-                  color: FamousFlavorColors.accentOrange(context).withValues(alpha: .65),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class FavoriteScreenColors {
-  static Color background(BuildContext context) => context.palette.page;
-  static Color card(BuildContext context) => context.palette.surface;
-  static Color header(BuildContext context) => context.palette.surface;
-  static Color primary(BuildContext context) => context.palette.accent;
-  static Color secondary(BuildContext context) => context.palette.teal;
-  static Color tag(BuildContext context) => context.palette.surfaceSoft;
-  static Color text(BuildContext context) => context.palette.text;
-  static Color muted(BuildContext context) => context.palette.muted;
-  static Color border(BuildContext context) => context.palette.border;
-  static Color openGreen(BuildContext context) => context.palette.success;
-}
-
-class FavoritesPage extends StatelessWidget {
-  const FavoritesPage({
-    super.key,
-    required this.places,
-    required this.onFavorite,
-  });
-
-  final List<Place> places;
-  final ValueChanged<Place> onFavorite;
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      top: false,
-      child: CustomScrollView(
-        physics: const BouncingScrollPhysics(),
-        slivers: [
-          SliverToBoxAdapter(
-            child: DelayedFadeSlide(
-              delay: const Duration(milliseconds: 120),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 20, 18, 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Favoriler',
-                      style: TextStyle(
-                        color: FavoriteScreenColors.text(context),
-                        fontSize: 22,
-                        fontWeight: FontWeight.w900,
-                        height: 1.12,
-                      ),
-                    ),
-                    SizedBox(height: 5),
-                    Text(
-                      'Kaydettiğin mekanlar.',
-                      style: TextStyle(
-                        color: FavoriteScreenColors.muted(context),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          if (places.isEmpty)
-            const SliverFillRemaining(
-              hasScrollBody: false,
-              child: FavoriteEmptyState(),
-            )
-          else
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(18, 0, 18, 28),
-              sliver: SliverList.separated(
-                itemCount: places.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 12),
-                itemBuilder: (context, index) {
-                  final place = places[index];
-                  return DelayedFadeSlide(
-                    delay: Duration(milliseconds: 260 + index * 150),
-                    child: FavoriteVenueCard(
-                      place: place,
-                      onFavorite: () => onFavorite(place),
-                    ),
-                  );
-                },
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class FavoriteEmptyState extends StatelessWidget {
-  const FavoriteEmptyState({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return DelayedFadeSlide(
-      delay: const Duration(milliseconds: 260),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(22),
-          decoration: BoxDecoration(
-            color: FavoriteScreenColors.card(context),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: FavoriteScreenColors.border(context)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.favorite_border,
-                color: FavoriteScreenColors.primary(context),
-                size: 42,
-              ),
-              SizedBox(height: 12),
-              Text(
-                'Favori listen boş',
-                style: TextStyle(
-                  color: FavoriteScreenColors.text(context),
-                  fontWeight: FontWeight.w900,
-                  fontSize: 18,
-                ),
-              ),
-              SizedBox(height: 6),
-              Text(
-                'Mekan kartlarındaki kalp ikonuyla favori ekleyebilirsin.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: FavoriteScreenColors.muted(context),
-                  fontWeight: FontWeight.w700,
-                  height: 1.35,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class FavoriteVenueCard extends StatefulWidget {
-  const FavoriteVenueCard({
-    super.key,
-    required this.place,
-    required this.onFavorite,
-  });
-
-  final Place place;
-  final VoidCallback onFavorite;
-
-  @override
-  State<FavoriteVenueCard> createState() => _FavoriteVenueCardState();
-}
-
-class _FavoriteVenueCardState extends State<FavoriteVenueCard> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOutCubic,
-        transform: Matrix4.translationValues(0, _hovered ? -3 : 0, 0),
-        decoration: BoxDecoration(
-          color: FavoriteScreenColors.card(context),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: _hovered
-                ? FavoriteScreenColors.primary(context)
-                : FavoriteScreenColors.border(context),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: FavoriteScreenColors.primary(context).withValues(
-                alpha: _hovered ? .16 : .05,
-              ),
-              blurRadius: _hovered ? 22 : 12,
-              offset: const Offset(0, 12),
-            ),
-          ],
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            splashColor: FavoriteScreenColors.secondary(context).withValues(alpha: .14),
-            highlightColor: FavoriteScreenColors.primary(context).withValues(alpha: .08),
-            onTap: () => openDetail(context, widget.place),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Stack(
-                  children: [
-                    const SizedBox(
-                      height: 180,
-                      width: double.infinity,
-                      child: FavoriteMapPreview(),
-                    ),
-                    Positioned(
-                      top: 12,
-                      right: 12,
-                      child: FavoriteHeartButton(onPressed: widget.onFavorite),
-                    ),
-                  ],
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        widget.place.name,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: FavoriteScreenColors.text(context),
-                          fontSize: 16,
-                          fontWeight: FontWeight.w900,
-                          height: 1.15,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(
-                            Icons.location_on_outlined,
-                            size: 16,
-                            color: FavoriteScreenColors.muted(context),
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              widget.place.address,
-                              maxLines: 3,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: FavoriteScreenColors.muted(context),
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                height: 1.35,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          FavoriteTag(
-                            icon: Icons.groups_rounded,
-                            text: widget.place.category,
-                          ),
-                          FavoriteTag(
-                            icon: Icons.star_rounded,
-                            text: widget.place.ratingText,
-                          ),
-                          FavoriteTag(
-                            icon: Icons.schedule_rounded,
-                            text: widget.place.openStatus,
-                            showPulse: widget.place.isOpen,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      FavoriteActionButton(
-                        icon: Icons.arrow_forward,
-                        label: 'Detayı Gör',
-                        onPressed: () => openDetail(context, widget.place),
-                      ),
-                      const SizedBox(height: 10),
-                      FavoriteActionButton(
-                        icon: Icons.favorite,
-                        label: 'Favoride',
-                        onPressed: widget.onFavorite,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class FavoriteMapPreview extends StatefulWidget {
-  const FavoriteMapPreview({super.key});
-
-  @override
-  State<FavoriteMapPreview> createState() => _FavoriteMapPreviewState();
-}
-
-class _FavoriteMapPreviewState extends State<FavoriteMapPreview>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1900),
-    )..repeat();
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, _) {
-        final wave = math.sin(_controller.value * math.pi * 2);
-        final lift = -10 * (wave + 1) / 2;
-        final shadowScale = 1.18 - (.22 * (wave + 1) / 2);
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            CustomPaint(
-              painter: FavoriteMapGridPainter(
-                _controller.value,
-                background: FavoriteScreenColors.card(context),
-                primary: FavoriteScreenColors.primary(context),
-                secondary: FavoriteScreenColors.secondary(context),
-              ),
-            ),
-            Center(
-              child: Transform.scale(
-                scaleX: shadowScale,
-                scaleY: .38 * shadowScale,
-                child: Container(
-                  width: 42,
-                  height: 18,
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: .34),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                ),
-              ),
-            ),
-            Center(
-              child: Transform.translate(
-                offset: Offset(0, lift - 14),
-                child: Icon(
-                  Icons.location_on,
-                  color: FavoriteScreenColors.primary(context),
-                  size: 48,
-                  shadows: [
-                    Shadow(
-                      color: Color(0x66FF8C2A),
-                      blurRadius: 16,
-                      offset: Offset(0, 6),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class FavoriteMapGridPainter extends CustomPainter {
-  const FavoriteMapGridPainter(
-    this.progress, {
-    required this.background,
-    required this.primary,
-    required this.secondary,
-  });
-
-  final double progress;
-  final Color background;
-  final Color primary;
-  final Color secondary;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.drawRect(
-      Offset.zero & size,
-      Paint()..color = background,
-    );
-
-    final linePaint = Paint()
-      ..color = primary.withValues(alpha: .13)
-      ..strokeWidth = 1;
-    final glowPaint = Paint()
-      ..color = secondary.withValues(alpha: .08)
-      ..strokeWidth = 2;
-    final offset = progress * 28;
-
-    for (var x = -28.0 + offset; x < size.width + 28; x += 28) {
-      canvas.drawLine(Offset(x, 0), Offset(x + 34, size.height), linePaint);
-    }
-    for (var y = -28.0 + offset; y < size.height + 28; y += 28) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y - 24), linePaint);
-    }
-    for (var x = -80.0 + progress * 120; x < size.width + 80; x += 120) {
-      canvas.drawLine(Offset(x, 0), Offset(x + 54, size.height), glowPaint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant FavoriteMapGridPainter oldDelegate) {
-    return oldDelegate.progress != progress;
-  }
-}
-
-class FavoriteHeartButton extends StatefulWidget {
-  const FavoriteHeartButton({super.key, required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  State<FavoriteHeartButton> createState() => _FavoriteHeartButtonState();
-}
-
-class _FavoriteHeartButtonState extends State<FavoriteHeartButton>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late final Animation<double> _scale;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 360),
-    );
-    _scale = TweenSequence<double>([
-      TweenSequenceItem(tween: Tween(begin: 1, end: 1.28), weight: 35),
-      TweenSequenceItem(tween: Tween(begin: 1.28, end: .92), weight: 25),
-      TweenSequenceItem(tween: Tween(begin: .92, end: 1), weight: 40),
-    ]).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOut));
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  Future<void> _handleTap() async {
-    await _controller.forward(from: 0);
-    widget.onPressed();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return ScaleTransition(
-      scale: _scale,
-      child: Material(
-        color: FavoriteScreenColors.primary(context),
-        shape: const CircleBorder(),
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          splashColor: Colors.white.withValues(alpha: .22),
-          onTap: _handleTap,
-          child: SizedBox(
-            width: 44,
-            height: 44,
-            child: Icon(Icons.favorite, color: FavoriteScreenColors.text(context)),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class FavoriteTag extends StatelessWidget {
-  const FavoriteTag({
-    super.key,
-    required this.icon,
-    required this.text,
-    this.showPulse = false,
-  });
-
-  final IconData icon;
-  final String text;
-  final bool showPulse;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-      decoration: BoxDecoration(
-        color: FavoriteScreenColors.tag(context),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(
-          color: FavoriteScreenColors.primary(context).withValues(alpha: .18),
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (showPulse) ...[const PulsingOpenDot(), const SizedBox(width: 6)],
-          Icon(icon, size: 14, color: FavoriteScreenColors.primary(context)),
-          const SizedBox(width: 5),
-          Text(
-            text,
-            style: TextStyle(
-              color: FavoriteScreenColors.primary(context),
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
-              height: 1,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class PulsingOpenDot extends StatefulWidget {
-  const PulsingOpenDot({super.key});
-
-  @override
-  State<PulsingOpenDot> createState() => _PulsingOpenDotState();
-}
-
-class _PulsingOpenDotState extends State<PulsingOpenDot>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1300),
-    )..repeat(reverse: true);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, child) {
-        final value = Curves.easeInOut.transform(_controller.value);
-        return Opacity(
-          opacity: .45 + value * .55,
-          child: Transform.scale(scale: .78 + value * .38, child: child),
-        );
-      },
-      child: Container(
-        width: 7,
-        height: 7,
-        decoration: BoxDecoration(
-          color: FavoriteScreenColors.openGreen(context),
-          shape: BoxShape.circle,
-        ),
-      ),
-    );
-  }
-}
-
-class FavoriteActionButton extends StatelessWidget {
-  const FavoriteActionButton({
-    super.key,
-    required this.icon,
-    required this.label,
-    required this.onPressed,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: FavoriteScreenColors.card(context),
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: onPressed,
-        borderRadius: BorderRadius.circular(14),
-        splashColor: FavoriteScreenColors.secondary(context).withValues(alpha: .18),
-        highlightColor: FavoriteScreenColors.primary(context).withValues(alpha: .08),
-        child: Container(
-          width: double.infinity,
-          constraints: const BoxConstraints(minHeight: 48),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: FavoriteScreenColors.border(context)),
-          ),
-          child: Row(
-            children: [
-              Icon(icon, size: 18, color: FavoriteScreenColors.text(context)),
-              const SizedBox(width: 9),
-              Text(
-                label,
-                style: TextStyle(
-                  color: FavoriteScreenColors.text(context),
-                  fontWeight: FontWeight.w900,
-                  fontSize: 13,
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -5826,1075 +4606,6 @@ class _DelayedFadeSlideState extends State<DelayedFadeSlide>
         );
       },
       child: widget.child,
-    );
-  }
-}
-
-class ProfileScreenColors {
-  static Color background(BuildContext context) => context.palette.page;
-  static Color card(BuildContext context) => context.palette.surface;
-  static Color header(BuildContext context) => context.palette.surface;
-  static Color primary(BuildContext context) => context.palette.accent;
-  static Color input(BuildContext context) => context.palette.surfaceSoft;
-  static Color text(BuildContext context) => context.palette.text;
-  static Color muted(BuildContext context) => context.palette.muted;
-  static Color border(BuildContext context) => context.palette.border;
-  static Color badge(BuildContext context) => context.palette.success.withValues(alpha: .2);
-  static Color badgeBorder(BuildContext context) => context.palette.success.withValues(alpha: .5);
-}
-
-class ProfilePage extends StatelessWidget {
-  const ProfilePage({
-    super.key,
-    required this.places,
-    required this.user,
-    required this.authError,
-    required this.authBusy,
-    required this.favoritesCount,
-    required this.favoritePlaces,
-    required this.reviews,
-    required this.onLogin,
-    required this.onLogout,
-    required this.onPlacesChanged,
-    required this.themeMode,
-    required this.onThemeModeChanged,
-  });
-
-  final List<Place> places;
-  final UserAccount? user;
-  final String? authError;
-  final bool authBusy;
-  final int favoritesCount;
-  final List<Place> favoritePlaces;
-  final List<UserReview> reviews;
-  final Future<void> Function(String username, String password) onLogin;
-  final VoidCallback onLogout;
-  final VoidCallback onPlacesChanged;
-  final ThemeMode themeMode;
-  final ValueChanged<ThemeMode> onThemeModeChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final categories = places.map((p) => p.category).toSet().length;
-    final rated = places.where((p) => p.rating > 0).toList();
-    final avgRating = rated.isEmpty
-        ? 0.0
-        : rated.map((p) => p.rating).reduce((a, b) => a + b) / rated.length;
-    return SafeArea(
-      top: false,
-      child: ColoredBox(
-        color: ProfileScreenColors.background(context),
-        child: ListView(
-          physics: const BouncingScrollPhysics(),
-          padding: const EdgeInsets.all(18),
-          children: [
-            const DelayedFadeSlide(
-              delay: Duration(milliseconds: 80),
-              child: ProfilePageHeading(),
-            ),
-            const SizedBox(height: 14),
-            if (user == null) ...[
-              DelayedFadeSlide(
-                delay: const Duration(milliseconds: 160),
-                child: LoginPanel(
-                  busy: authBusy,
-                  error: authError,
-                  onLogin: onLogin,
-                ),
-              ),
-              const SizedBox(height: 12),
-            ],
-            DelayedFadeSlide(
-              delay: const Duration(milliseconds: 240),
-              child: ProfileGuestCard(user: user, onLogout: onLogout),
-            ),
-            const SizedBox(height: 12),
-            DelayedFadeSlide(
-              delay: const Duration(milliseconds: 320),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: ProfileStat(label: 'Mekan', value: places.length),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: ProfileStat(label: 'Kategori', value: categories),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: ProfileStat(label: 'Favori', value: favoritesCount),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            if (user?.isAdmin == true) ...[
-              DelayedFadeSlide(
-                delay: const Duration(milliseconds: 400),
-                child: AdminPanel(
-                  places: places,
-                  favoritesCount: favoritesCount,
-                  reviews: reviews,
-                  onPlacesChanged: onPlacesChanged,
-                ),
-              ),
-              const SizedBox(height: 12),
-            ],
-            DelayedFadeSlide(
-              delay: const Duration(milliseconds: 400),
-              child: ProfileFavoritesAndReviews(
-                favorites: favoritePlaces,
-                reviews: reviews,
-              ),
-            ),
-            const SizedBox(height: 12),
-            DelayedFadeSlide(
-              delay: const Duration(milliseconds: 480),
-              child: ProfileThemeCard(
-                mode: themeMode,
-                onChanged: onThemeModeChanged,
-              ),
-            ),
-            const SizedBox(height: 12),
-            DelayedFadeSlide(
-              delay: const Duration(milliseconds: 560),
-              child: ProfileSettingTile(
-                icon: Icons.star_border_rounded,
-                title: 'Ortalama puan',
-                value: avgRating == 0
-                    ? 'Henüz puan yok'
-                    : '${avgRating.toStringAsFixed(1)}/5',
-              ),
-            ),
-            DelayedFadeSlide(
-              delay: const Duration(milliseconds: 640),
-              child: ProfileSettingTile(
-                icon: Icons.api_rounded,
-                title: 'API',
-                value: ApiClient.baseUrl,
-              ),
-            ),
-            DelayedFadeSlide(
-              delay: const Duration(milliseconds: 720),
-              child: const ProfileSettingTile(
-                icon: Icons.notifications_none_rounded,
-                title: 'Bildirimler',
-                value: 'Yeni mekanlar ve rota önerileri için hazır.',
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class ProfilePageHeading extends StatelessWidget {
-  const ProfilePageHeading({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Profil',
-          style: TextStyle(
-            color: ProfileScreenColors.text(context),
-            fontSize: 22,
-            fontWeight: FontWeight.w900,
-            height: 1.12,
-          ),
-        ),
-        SizedBox(height: 5),
-        Text(
-          'Gerçek giriş, favoriler, yorum geçmişi ve yönetici araçları.',
-          style: TextStyle(
-            color: ProfileScreenColors.muted(context),
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-            height: 1.35,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class ProfileGuestCard extends StatelessWidget {
-  const ProfileGuestCard({
-    super.key,
-    required this.user,
-    required this.onLogout,
-  });
-
-  final UserAccount? user;
-  final VoidCallback onLogout;
-
-  @override
-  Widget build(BuildContext context) {
-    final initial = (user?.username ?? 'M').isEmpty
-        ? 'M'
-        : (user?.username ?? 'M').substring(0, 1).toUpperCase();
-    return ProfileHoverCard(
-      child: Row(
-        children: [
-          ProfileAvatar(initial: initial),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  user?.username ?? 'Misafir',
-                  style: TextStyle(
-                    color: ProfileScreenColors.text(context),
-                    fontSize: 18,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  user == null
-                      ? 'Giriş yapınca web favorilerin ve yorumların görünür.'
-                      : user!.isAdmin
-                      ? 'Yetkili kullanıcı • yönetici araçları aktif'
-                      : 'Lezzet Durakları kaşifi',
-                  style: TextStyle(
-                    color: ProfileScreenColors.muted(context),
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    height: 1.35,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          ProfileLockButton(
-            locked: user == null,
-            onPressed: user == null ? null : onLogout,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class ProfileAvatar extends StatelessWidget {
-  const ProfileAvatar({super.key, required this.initial});
-
-  final String initial;
-
-  @override
-  Widget build(BuildContext context) {
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
-      duration: const Duration(milliseconds: 620),
-      curve: Curves.elasticOut,
-      builder: (context, value, child) {
-        return Transform.rotate(
-          angle: (1 - value) * -.35,
-          child: Transform.scale(scale: value.clamp(.0, 1.0), child: child),
-        );
-      },
-      child: CircleAvatar(
-        radius: 26,
-        backgroundColor: ProfileScreenColors.primary(context),
-        child: Text(
-          initial,
-          style: TextStyle(
-            color: ProfileScreenColors.text(context),
-            fontSize: 24,
-            fontWeight: FontWeight.w900,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class ProfileLockButton extends StatefulWidget {
-  const ProfileLockButton({super.key, required this.locked, this.onPressed});
-
-  final bool locked;
-  final VoidCallback? onPressed;
-
-  @override
-  State<ProfileLockButton> createState() => _ProfileLockButtonState();
-}
-
-class _ProfileLockButtonState extends State<ProfileLockButton>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 420),
-    );
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _tap() {
-    _controller.forward(from: 0);
-    widget.onPressed?.call();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, child) {
-        final wiggle = math.sin(_controller.value * math.pi * 5) * 5;
-        return Transform.translate(offset: Offset(wiggle, 0), child: child);
-      },
-      child: Material(
-        color: ProfileScreenColors.border(context),
-        borderRadius: BorderRadius.circular(10),
-        child: InkWell(
-          onTap: _tap,
-          borderRadius: BorderRadius.circular(10),
-          child: SizedBox(
-            width: 42,
-            height: 42,
-            child: Icon(
-              widget.locked ? Icons.lock_outline : Icons.logout_rounded,
-              color: ProfileScreenColors.text(context),
-              size: 21,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class LoginPanel extends StatefulWidget {
-  const LoginPanel({
-    super.key,
-    required this.busy,
-    required this.error,
-    required this.onLogin,
-  });
-
-  final bool busy;
-  final String? error;
-  final Future<void> Function(String username, String password) onLogin;
-
-  @override
-  State<LoginPanel> createState() => _LoginPanelState();
-}
-
-class _LoginPanelState extends State<LoginPanel> {
-  final _username = TextEditingController(text: 'cihangir');
-  final _password = TextEditingController();
-
-  @override
-  void dispose() {
-    _username.dispose();
-    _password.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return ProfileHoverCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Gerçek Hesap Girişi',
-            style: TextStyle(
-              color: ProfileScreenColors.text(context),
-              fontWeight: FontWeight.w900,
-              fontSize: 15,
-            ),
-          ),
-          const SizedBox(height: 14),
-          ProfileTextField(controller: _username, label: 'Kullanıcı adı'),
-          const SizedBox(height: 10),
-          ProfileTextField(
-            controller: _password,
-            label: 'Şifre',
-            obscureText: true,
-          ),
-          if (widget.error != null) ...[
-            const SizedBox(height: 10),
-            Text(
-              widget.error!,
-              style: TextStyle(
-                color: ProfileScreenColors.primary(context),
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ],
-          const SizedBox(height: 12),
-          ProfileLoginButton(
-            busy: widget.busy,
-            onPressed: widget.busy
-                ? null
-                : () => widget.onLogin(_username.text.trim(), _password.text),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class ProfileTextField extends StatelessWidget {
-  const ProfileTextField({
-    super.key,
-    required this.controller,
-    required this.label,
-    this.obscureText = false,
-  });
-
-  final TextEditingController controller;
-  final String label;
-  final bool obscureText;
-
-  @override
-  Widget build(BuildContext context) {
-    return TextField(
-      controller: controller,
-      obscureText: obscureText,
-      cursorColor: ProfileScreenColors.primary(context),
-      style: TextStyle(
-        color: ProfileScreenColors.text(context),
-        fontWeight: FontWeight.w800,
-      ),
-      decoration: InputDecoration(
-        labelText: label,
-        labelStyle: TextStyle(
-          color: ProfileScreenColors.muted(context),
-          fontWeight: FontWeight.w700,
-        ),
-        floatingLabelStyle: TextStyle(
-          color: ProfileScreenColors.primary(context),
-          fontWeight: FontWeight.w900,
-        ),
-        filled: true,
-        fillColor: ProfileScreenColors.input(context),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 13,
-          vertical: 14,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: BorderSide(color: ProfileScreenColors.border(context)),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: BorderSide(color: ProfileScreenColors.border(context)),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: BorderSide(
-            color: ProfileScreenColors.primary(context),
-            width: 1.5,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class ProfileLoginButton extends StatefulWidget {
-  const ProfileLoginButton({super.key, required this.busy, this.onPressed});
-
-  final bool busy;
-  final VoidCallback? onPressed;
-
-  @override
-  State<ProfileLoginButton> createState() => _ProfileLoginButtonState();
-}
-
-class _ProfileLoginButtonState extends State<ProfileLoginButton>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 420),
-    );
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _tap() {
-    _controller.forward(from: 0);
-    widget.onPressed?.call();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, child) {
-        final pulse = math.sin(_controller.value * math.pi);
-        return Transform.scale(
-          scale: 1 - pulse * .03,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              boxShadow: [
-                BoxShadow(
-                  color: ProfileScreenColors.primary(context).withValues(
-                    alpha: pulse * .22,
-                  ),
-                  blurRadius: 18,
-                ),
-              ],
-            ),
-            child: child,
-          ),
-        );
-      },
-      child: Material(
-        color: ProfileScreenColors.input(context),
-        borderRadius: BorderRadius.circular(10),
-        child: InkWell(
-          onTap: widget.onPressed == null ? null : _tap,
-          borderRadius: BorderRadius.circular(10),
-          splashColor: ProfileScreenColors.primary(context).withValues(alpha: .18),
-          child: Container(
-            width: double.infinity,
-            constraints: const BoxConstraints(minHeight: 48),
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: ProfileScreenColors.border(context)),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.arrow_forward,
-                  color: ProfileScreenColors.text(context),
-                  size: 18,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  widget.busy ? 'Giriş yapılıyor' : 'Giriş Yap',
-                  style: TextStyle(
-                    color: ProfileScreenColors.text(context),
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class ProfileFavoritesAndReviews extends StatelessWidget {
-  const ProfileFavoritesAndReviews({
-    super.key,
-    required this.favorites,
-    required this.reviews,
-  });
-
-  final List<Place> favorites;
-  final List<UserReview> reviews;
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final narrow = constraints.maxWidth < 760;
-        final fav = ProfileListPanel(
-          title: 'Son Favoriler',
-          badge: '${favorites.length}',
-          children: favorites.isEmpty
-              ? [
-                  Text(
-                    'Favori mekan bulunamadı.',
-                    style: TextStyle(color: ProfileScreenColors.muted(context)),
-                  ),
-                ]
-              : [
-                  for (final place in favorites.take(4))
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        place.name,
-                        style: TextStyle(
-                          color: ProfileScreenColors.text(context),
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                      subtitle: Text(
-                        place.address,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing: SmallBadge(
-                        icon: Icons.star,
-                        text: place.ratingText,
-                      ),
-                      onTap: () => openDetail(context, place),
-                    ),
-                ],
-        );
-        final rev = ProfileListPanel(
-          title: 'Yorum Geçmişi',
-          badge: '${reviews.length}',
-          children: reviews.isEmpty
-              ? [
-                  Text(
-                    'Yorum geçmişi bulunamadı.',
-                    style: TextStyle(color: ProfileScreenColors.muted(context)),
-                  ),
-                ]
-              : [
-                  for (final review in reviews.take(5))
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        review.placeName.isEmpty
-                            ? 'Mekan #${review.placeId}'
-                            : review.placeName,
-                        style: TextStyle(
-                          color: ProfileScreenColors.text(context),
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                      subtitle: Text(
-                        review.text,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing: SmallBadge(
-                        icon: Icons.star,
-                        text: '${review.score}/5',
-                      ),
-                    ),
-                ],
-        );
-        if (narrow) {
-          return Column(children: [fav, const SizedBox(height: 12), rev]);
-        }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: fav),
-            const SizedBox(width: 12),
-            Expanded(child: rev),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class ProfileListPanel extends StatelessWidget {
-  const ProfileListPanel({
-    super.key,
-    required this.title,
-    required this.badge,
-    required this.children,
-  });
-
-  final String title;
-  final String badge;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    return ProfileHoverCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    color: ProfileScreenColors.text(context),
-                    fontWeight: FontWeight.w900,
-                    fontSize: 16,
-                  ),
-                ),
-              ),
-              ProfileBadge(text: '≡ $badge'),
-            ],
-          ),
-          const SizedBox(height: 12),
-          ...children,
-        ],
-      ),
-    );
-  }
-}
-
-class ProfileStat extends StatefulWidget {
-  const ProfileStat({super.key, required this.label, required this.value});
-
-  final String label;
-  final int value;
-
-  @override
-  State<ProfileStat> createState() => _ProfileStatState();
-}
-
-class _ProfileStatState extends State<ProfileStat>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late Animation<int> _value;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 820),
-    )..forward();
-    _value = IntTween(
-      begin: 0,
-      end: widget.value,
-    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic));
-  }
-
-  @override
-  void didUpdateWidget(covariant ProfileStat oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.value != widget.value) {
-      _value = IntTween(begin: oldWidget.value, end: widget.value).animate(
-        CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
-      );
-      _controller.forward(from: 0);
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return ProfileHoverCard(
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            widget.label,
-            style: TextStyle(
-              color: ProfileScreenColors.muted(context),
-              fontWeight: FontWeight.w900,
-              fontSize: 11,
-            ),
-          ),
-          const SizedBox(height: 6),
-          AnimatedBuilder(
-            animation: _value,
-            builder: (context, _) => Text(
-              '${_value.value}',
-              style: TextStyle(
-                color: ProfileScreenColors.text(context),
-                fontWeight: FontWeight.w900,
-                fontSize: 24,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class ProfileThemeCard extends StatelessWidget {
-  const ProfileThemeCard({
-    super.key,
-    required this.mode,
-    required this.onChanged,
-  });
-
-  final ThemeMode mode;
-  final ValueChanged<ThemeMode> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return ProfileHoverCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Görünüm modu',
-            style: TextStyle(
-              color: ProfileScreenColors.text(context),
-              fontWeight: FontWeight.w900,
-              fontSize: 16,
-            ),
-          ),
-          const SizedBox(height: 12),
-          ProfileThemeModeControl(mode: mode, onChanged: onChanged),
-        ],
-      ),
-    );
-  }
-}
-
-class ProfileThemeModeControl extends StatelessWidget {
-  const ProfileThemeModeControl({
-    super.key,
-    required this.mode,
-    required this.onChanged,
-  });
-
-  final ThemeMode mode;
-  final ValueChanged<ThemeMode> onChanged;
-
-  int get _index => switch (mode) {
-    ThemeMode.light => 0,
-    ThemeMode.dark => 1,
-    ThemeMode.system => 2,
-  };
-
-  @override
-  Widget build(BuildContext context) {
-    final items = const [
-      (ThemeMode.light, Icons.light_mode_rounded, 'Light'),
-      (ThemeMode.dark, Icons.dark_mode_rounded, 'Dark'),
-      (ThemeMode.system, Icons.settings_suggest_rounded, 'Sistem'),
-    ];
-    return Container(
-      height: 44,
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: ProfileScreenColors.input(context),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: ProfileScreenColors.border(context)),
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final width = constraints.maxWidth / 3;
-          return Stack(
-            children: [
-              AnimatedPositioned(
-                duration: const Duration(milliseconds: 240),
-                curve: Curves.easeOutCubic,
-                left: width * _index,
-                top: 0,
-                bottom: 0,
-                width: width,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: ProfileScreenColors.primary(context),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-              ),
-              Row(
-                children: [
-                  for (final item in items)
-                    Expanded(
-                      child: InkWell(
-                        onTap: () => onChanged(item.$1),
-                        borderRadius: BorderRadius.circular(10),
-                        child: Center(
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                item.$2,
-                                size: 16,
-                                color: item.$1 == mode
-                                    ? ProfileScreenColors.text(context)
-                                    : ProfileScreenColors.muted(context),
-                              ),
-                              const SizedBox(width: 5),
-                              Text(
-                                item.$3,
-                                style: TextStyle(
-                                  color: item.$1 == mode
-                                      ? ProfileScreenColors.text(context)
-                                      : ProfileScreenColors.muted(context),
-                                  fontWeight: FontWeight.w900,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-class ProfileSettingTile extends StatefulWidget {
-  const ProfileSettingTile({
-    super.key,
-    required this.icon,
-    required this.title,
-    required this.value,
-  });
-
-  final IconData icon;
-  final String title;
-  final String value;
-
-  @override
-  State<ProfileSettingTile> createState() => _ProfileSettingTileState();
-}
-
-class _ProfileSettingTileState extends State<ProfileSettingTile> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: ProfileHoverCard(
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            children: [
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: ProfileScreenColors.badge(context),
-                  borderRadius: BorderRadius.circular(12),
-                  boxShadow: [
-                    BoxShadow(
-                      color: ProfileScreenColors.primary(context).withValues(
-                        alpha: _hovered ? .30 : .08,
-                      ),
-                      blurRadius: _hovered ? 20 : 8,
-                    ),
-                  ],
-                ),
-                child: Icon(widget.icon, color: ProfileScreenColors.primary(context)),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      widget.title,
-                      style: TextStyle(
-                        color: ProfileScreenColors.text(context),
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      widget.value,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: ProfileScreenColors.muted(context),
-                        fontWeight: FontWeight.w700,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class ProfileBadge extends StatelessWidget {
-  const ProfileBadge({super.key, required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: ProfileScreenColors.badge(context),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: ProfileScreenColors.badgeBorder(context)),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(
-          color: ProfileScreenColors.primary(context),
-          fontWeight: FontWeight.w900,
-          fontSize: 11,
-        ),
-      ),
-    );
-  }
-}
-
-class ProfileHoverCard extends StatefulWidget {
-  const ProfileHoverCard({
-    super.key,
-    required this.child,
-    this.padding = const EdgeInsets.all(16),
-  });
-
-  final Widget child;
-  final EdgeInsetsGeometry padding;
-
-  @override
-  State<ProfileHoverCard> createState() => _ProfileHoverCardState();
-}
-
-class _ProfileHoverCardState extends State<ProfileHoverCard> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOutCubic,
-        transform: Matrix4.translationValues(0, _hovered ? -2 : 0, 0),
-        padding: widget.padding,
-        decoration: BoxDecoration(
-          color: ProfileScreenColors.card(context),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: _hovered
-                ? ProfileScreenColors.primary(context)
-                : ProfileScreenColors.border(context),
-          ),
-        ),
-        child: widget.child,
-      ),
     );
   }
 }
@@ -7901,11 +5612,7 @@ class DetailReviewCard extends StatelessWidget {
                   ),
                 ),
               ),
-              Icon(
-                Icons.star,
-                size: 13,
-                color: DetailThemeColors.starYellow,
-              ),
+              Icon(Icons.star, size: 13, color: DetailThemeColors.starYellow),
               const SizedBox(width: 3),
               Text(
                 '${review.score}/5',
@@ -8045,9 +5752,10 @@ class ApiClient {
       return _definedBaseUrl.trim().replaceAll(RegExp(r'/$'), '');
     }
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      return 'http://10.0.2.2:8000';
-    }
-    return 'http://127.0.0.1:8000';
+  return 'http://xn--lezzetduraklar-jgc.com.tr';
+}
+return 'http://xn--lezzetduraklar-jgc.com.tr';
+
   }
 
   List<Place>? _cache;
@@ -8093,20 +5801,151 @@ class ApiClient {
   }
 
   Future<AuthSession> login(String username, String password) async {
-    final response = await http.post(
-      Uri.parse('$baseUrl/api/auth/giris/'),
-      headers: const {
-        'Accept': 'application/json',
-        'Content-Type': 'application/json',
-      },
-      body: jsonEncode({'username': username, 'password': password}),
-    );
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw const ApiException('Kullanıcı adı veya şifre hatalı');
+    final endpoints = [
+      '/api/auth/giris/',
+      '/api/auth/login/',
+      '/api/login/',
+      '/api-token-auth/',
+    ];
+    final payloads = [
+      {'username': username, 'password': password},
+      {'kullanici_adi': username, 'sifre': password},
+      {'email_or_username': username, 'password': password},
+    ];
+
+    String? lastError;
+    for (final endpoint in endpoints) {
+      for (final payload in payloads) {
+        try {
+          final response = await http.post(
+            Uri.parse('$baseUrl$endpoint'),
+            headers: const {
+              'Accept': 'application/json',
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode(payload),
+          );
+          if (response.statusCode >= 200 && response.statusCode < 300) {
+            final decoded =
+                jsonDecode(utf8.decode(response.bodyBytes))
+                    as Map<String, dynamic>;
+            return AuthSession.fromJson(decoded);
+          }
+          lastError = _extractApiError(response) ?? 'Kullanıcı adı veya şifre hatalı';
+          if (response.statusCode != 404) {
+            throw ApiException(lastError);
+          }
+        } on FormatException {
+          lastError = 'Giriş cevabı okunamadı';
+        } on http.ClientException {
+          lastError = 'Django server erişilebilir değil';
+          break;
+        }
+      }
     }
-    final decoded =
-        jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
-    return AuthSession.fromJson(decoded);
+    throw ApiException(lastError ?? 'Giriş yapılamadı');
+  }
+
+  Future<String> register({
+    required String username,
+    required String email,
+    required String password,
+  }) async {
+    final endpoints = [
+      '/api/auth/kayit/',
+      '/api/auth/kayıt/',
+      '/api/auth/register/',
+      '/api/register/',
+    ];
+    final payloads = [
+      {
+        'username': username,
+        'email': email,
+        'password': password,
+        'password2': password,
+      },
+      {
+        'kullanici_adi': username,
+        'email': email,
+        'sifre': password,
+        'sifre_tekrar': password,
+      },
+    ];
+
+    http.Response? lastResponse;
+    for (final endpoint in endpoints) {
+      for (final payload in payloads) {
+        final response = await http.post(
+          Uri.parse('$baseUrl$endpoint'),
+          headers: const {
+            'Accept': 'application/json',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode(payload),
+        );
+        if (response.statusCode >= 200 && response.statusCode < 300) {
+          final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+          if (decoded is Map<String, dynamic>) {
+            return asString(
+              decoded['message'] ??
+                  decoded['detail'] ??
+                  decoded['mesaj'],
+              fallback: 'Kayıt başarılı. Giriş yapılıyor.',
+            );
+          }
+          return 'Kayıt başarılı. Giriş yapılıyor.';
+        }
+        lastResponse = response;
+      }
+    }
+    final status = lastResponse?.statusCode ?? 0;
+    throw ApiException('Kayıt olunamadı: API $status döndü');
+  }
+
+  Future<String> requestPasswordReset({
+    required String emailOrUsername,
+  }) async {
+    final endpoints = [
+      '/api/auth/sifremi-unuttum/',
+      '/api/auth/sifre-sifirla/',
+      '/api/auth/forgot-password/',
+      '/api/auth/password-reset/',
+    ];
+    final payloads = [
+      {'email': emailOrUsername},
+      {'username': emailOrUsername},
+      {'email_or_username': emailOrUsername},
+      {'eposta_veya_kullanici_adi': emailOrUsername},
+    ];
+
+    http.Response? lastResponse;
+    for (final endpoint in endpoints) {
+      for (final payload in payloads) {
+        final response = await http.post(
+          Uri.parse('$baseUrl$endpoint'),
+          headers: const {
+            'Accept': 'application/json',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode(payload),
+        );
+        if (response.statusCode >= 200 && response.statusCode < 300) {
+          final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+          if (decoded is Map<String, dynamic>) {
+            return asString(
+              decoded['message'] ??
+                  decoded['detail'] ??
+                  decoded['mesaj'],
+              fallback: 'Şifre sıfırlama isteği alındı.',
+            );
+          }
+          return 'Şifre sıfırlama isteği alındı.';
+        }
+        lastResponse = response;
+      }
+    }
+    final status = lastResponse?.statusCode ?? 0;
+    throw ApiException('Şifre sıfırlama başlatılamadı: API $status döndü');
   }
 
   Future<List<int>> fetchFavorites(String token) async {
@@ -8157,6 +5996,45 @@ class ApiClient {
     }
     final status = lastResponse?.statusCode ?? 0;
     throw ApiException('Mekan eklenemedi: API $status döndü');
+  }
+
+  Future<Place> updatePlace(
+    String token,
+    int placeId,
+    CreatePlaceInput input,
+  ) async {
+    http.Response? lastResponse;
+    for (final payload in input.payloads) {
+      for (final request in [http.patch, http.put]) {
+        final response = await request(
+          Uri.parse('$baseUrl/api/mekanlar/$placeId/'),
+          headers: authHeaders(token),
+          body: jsonEncode(payload),
+        );
+        if (response.statusCode >= 200 && response.statusCode < 300) {
+          _cache = null;
+          final decoded =
+              jsonDecode(utf8.decode(response.bodyBytes))
+                  as Map<String, dynamic>;
+          return Place.fromJson(decoded, apiBaseUrl: baseUrl);
+        }
+        lastResponse = response;
+        if (response.statusCode != 400 && response.statusCode != 405) break;
+      }
+    }
+    final status = lastResponse?.statusCode ?? 0;
+    throw ApiException('Mekân güncellenemedi: API $status döndü');
+  }
+
+  Future<void> deletePlace(String token, int placeId) async {
+    final response = await http.delete(
+      Uri.parse('$baseUrl/api/mekanlar/$placeId/'),
+      headers: authHeaders(token),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException('Mekân silinemedi: API ${response.statusCode} döndü');
+    }
+    _cache = null;
   }
 
   Future<List<UserReview>> fetchReviews(int placeId) async {
@@ -8215,6 +6093,61 @@ class ApiClient {
       'Authorization': 'Token $token',
     };
   }
+
+  String? _extractApiError(http.Response response) {
+    try {
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      if (decoded is String && decoded.trim().isNotEmpty) {
+        return decoded.trim();
+      }
+      if (decoded is Map<String, dynamic>) {
+        final candidates = [
+          decoded['detail'],
+          decoded['message'],
+          decoded['error'],
+          decoded['non_field_errors'],
+          decoded['username'],
+          decoded['password'],
+        ];
+        for (final value in candidates) {
+          final normalized = _stringifyApiError(value);
+          if (normalized != null) return normalized;
+        }
+        for (final entry in decoded.entries) {
+          final normalized = _stringifyApiError(entry.value);
+          if (normalized != null) return normalized;
+        }
+      }
+      if (decoded is List) {
+        return _stringifyApiError(decoded);
+      }
+    } catch (_) {
+      return null;
+    }
+    return null;
+  }
+
+  String? _stringifyApiError(Object? value) {
+    if (value == null) return null;
+    if (value is String && value.trim().isNotEmpty) return value.trim();
+    if (value is List) {
+      final parts = value
+          .map(_stringifyApiError)
+          .whereType<String>()
+          .where((item) => item.trim().isNotEmpty)
+          .toList();
+      if (parts.isNotEmpty) return parts.join('\n');
+    }
+    if (value is Map) {
+      final parts = value.values
+          .map(_stringifyApiError)
+          .whereType<String>()
+          .where((item) => item.trim().isNotEmpty)
+          .toList();
+      if (parts.isNotEmpty) return parts.join('\n');
+    }
+    return null;
+  }
 }
 
 class ApiException implements Exception {
@@ -8233,9 +6166,24 @@ class AuthSession {
   final UserAccount user;
 
   factory AuthSession.fromJson(Map<String, dynamic> json) {
+    final nestedUser =
+        json['user'] as Map<String, dynamic>? ??
+        json['kullanici'] as Map<String, dynamic>? ??
+        json['account'] as Map<String, dynamic>? ??
+        {};
     return AuthSession(
-      token: asString(json['token']),
-      user: UserAccount.fromJson(json['user'] as Map<String, dynamic>? ?? {}),
+      token: asString(
+        json['token'] ?? json['key'] ?? json['access'] ?? json['auth_token'],
+      ),
+      user: UserAccount.fromJson(
+        nestedUser.isNotEmpty
+            ? nestedUser
+            : {
+                'id': json['id'],
+                'username': json['username'] ?? json['kullanici_adi'],
+                'email': json['email'],
+              },
+      ),
     );
   }
 }
@@ -8256,7 +6204,7 @@ class UserAccount {
   factory UserAccount.fromJson(Map<String, dynamic> json) {
     return UserAccount(
       id: asInt(json['id']),
-      username: asString(json['username'], fallback: 'kullanici'),
+      username: asString(json['username'], fallback: 'kullanıcı'),
       email: asString(json['email']),
     );
   }
@@ -8386,9 +6334,83 @@ class Place {
 }
 
 String asString(Object? value, {String fallback = ''}) {
-  if (value is String && value.trim().isNotEmpty) return value.trim();
-  if (value != null && value is! List && value is! Map) return value.toString();
-  return fallback;
+  final raw = switch (value) {
+    String() when value.trim().isNotEmpty => value.trim(),
+    _ when value != null && value is! List && value is! Map => value.toString(),
+    _ => fallback,
+  };
+  return normalizeTurkishText(raw);
+}
+
+String normalizeTurkishText(String value) {
+  if (value.isEmpty) return value;
+
+  var next = value;
+
+  const directReplacements = <String, String>{
+    'Kahramanmaras': 'Kahramanmaraş',
+    'Kahramanmarab': 'Kahramanmaraş',
+    'Ysmet': 'İsmet',
+    'Yśmet': 'İsmet',
+    'Ys': 'İs',
+    'Ý': 'İ',
+    'ý': 'ı',
+    'Þ': 'Ş',
+    'þ': 'ş',
+    'Ð': 'Ğ',
+    'ð': 'ğ',
+    'Œ': 'Ö',
+    'œ': 'ö',
+    'ś': 'ş',
+    'Ś': 'Ş',
+    'ã§': 'ç',
+    'ã‡': 'Ç',
+    'ã¶': 'ö',
+    'ã–': 'Ö',
+    'ã¼': 'ü',
+    'ãœ': 'Ü',
+    'Ä±': 'ı',
+    'Ä°': 'İ',
+    'ÄŸ': 'ğ',
+    'Äž': 'Ğ',
+    'ÅŸ': 'ş',
+    'Åž': 'Ş',
+    'Ã§': 'ç',
+    'Ã‡': 'Ç',
+    'Ã¶': 'ö',
+    'Ã–': 'Ö',
+    'Ã¼': 'ü',
+    'Ãœ': 'Ü',
+  };
+
+  directReplacements.forEach((from, to) {
+    next = next.replaceAll(from, to);
+  });
+
+  const wordReplacements = <String, String>{
+    'Ismet': 'İsmet',
+    'Kahramanmaras': 'Kahramanmaraş',
+    'Kahramanmarab': 'Kahramanmaraş',
+    'Mahalllesi': 'Mahallesi',
+    'Dulkadiroðlu': 'Dulkadiroğlu',
+    'Dulkadiroglu': 'Dulkadiroğlu',
+    'Dulkadiroğlu/Kahramanmarab': 'Dulkadiroğlu/Kahramanmaraş',
+    'cevresinde': 'çevresinde',
+    'sehir': 'şehir',
+    'sakin': 'sakin',
+    'kahve': 'kahve',
+    'sohbet': 'sohbet',
+    'merkezine': 'merkezine',
+    'yakın': 'yakın',
+    'Duragi': 'Durağı',
+    'duragi': 'durağı',
+  };
+
+  wordReplacements.forEach((from, to) {
+    next = next.replaceAll(from, to);
+  });
+
+  return next;
 }
 
 int asInt(Object? value) {
