@@ -11,7 +11,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:sensors_plus/sensors_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:url_launcher/url_launcher.dart';
 
@@ -19,6 +21,7 @@ import 'user_location.dart';
 import 'web_map_stub.dart' if (dart.library.html) 'web_map_web.dart';
 
 part 'admin_tools.dart';
+part 'glass_design.dart';
 part 'route_page.dart';
 part 'famous_foods_page.dart';
 part 'favorites_page.dart';
@@ -49,10 +52,35 @@ class LezzetDuraklariApp extends StatefulWidget {
 }
 
 class _LezzetDuraklariAppState extends State<LezzetDuraklariApp> {
+  static const _themePreferenceKey = 'theme_mode';
   ThemeMode _themeMode = ThemeMode.system;
 
-  void _setThemeMode(ThemeMode mode) {
+  @override
+  void initState() {
+    super.initState();
+    _loadThemeMode();
+  }
+
+  Future<void> _loadThemeMode() async {
+    final preferences = await SharedPreferences.getInstance();
+    final stored = preferences.getString(_themePreferenceKey);
+    ThemeMode? mode;
+    for (final item in ThemeMode.values) {
+      if (item.name == stored) {
+        mode = item;
+        break;
+      }
+    }
+    if (mounted && mode != null) {
+      final savedMode = mode;
+      setState(() => _themeMode = savedMode);
+    }
+  }
+
+  Future<void> _setThemeMode(ThemeMode mode) async {
     setState(() => _themeMode = mode);
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setString(_themePreferenceKey, mode.name);
   }
 
   @override
@@ -63,6 +91,8 @@ class _LezzetDuraklariAppState extends State<LezzetDuraklariApp> {
       themeMode: _themeMode,
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
+      themeAnimationDuration: AppMotion.slow,
+      themeAnimationCurve: AppMotion.curve,
       home: AppShell(themeMode: _themeMode, onThemeModeChanged: _setThemeMode),
     );
   }
@@ -145,12 +175,12 @@ class AppPalette extends ThemeExtension<AppPalette> {
 
 class AppTheme {
   static const _lightPalette = AppPalette(
-    page: Color(0xFFF0F2F5),
-    surface: Color(0xD9FFFFFF),
-    surfaceSoft: Color(0xBFF8F9FA),
-    text: Color(0xFF1A1A2E),
-    muted: Color(0xFF6B7280),
-    border: Color(0x99E2E4E8),
+    page: Color(0xFFF4F7FC),
+    surface: Color(0xCFFFFFFF),
+    surfaceSoft: Color(0xA8FFFFFF),
+    text: Color(0xFF182033),
+    muted: Color(0xFF667085),
+    border: Color(0x8FFFFFFF),
     accent: Color(0xFFE8720C),
     accentStrong: Color(0xFF1A1A2E),
     teal: Color(0xFF00BCD4),
@@ -159,17 +189,17 @@ class AppTheme {
   );
 
   static const _darkPalette = AppPalette(
-    page: Color(0xFF212121),
-    surface: Color(0xCC303030),
-    surfaceSoft: Color(0xA6303030),
-    text: Color(0xFFFFFFFF),
-    muted: Color(0xFF9E9E9E),
-    border: Color(0x99727272),
+    page: Color(0xFF0D1422),
+    surface: Color(0xB81E2938),
+    surfaceSoft: Color(0x8F263244),
+    text: Color(0xFFF0F4FA),
+    muted: Color(0xFF9AA8BA),
+    border: Color(0x2EFFFFFF),
     accent: Color(0xFFE8720C),
     accentStrong: Color(0xFFFFFFFF),
     teal: Color(0xFF00BCD4),
     success: Color(0xFF22C55E),
-    hero: Color(0xD9303030),
+    hero: Color(0xD91B2533),
   );
 
   static ThemeData light() => _build(Brightness.light, _lightPalette);
@@ -193,7 +223,7 @@ class AppTheme {
       brightness: brightness,
       colorScheme: scheme,
       scaffoldBackgroundColor: palette.page,
-      extensions: [palette],
+      extensions: [palette, isDark ? GlassTokens.dark : GlassTokens.light],
       dividerColor: palette.border,
       visualDensity: VisualDensity.standard,
       textTheme: Typography.material2021(platform: defaultTargetPlatform).black
@@ -206,32 +236,49 @@ class AppTheme {
             displaySmall: TextStyle(
               color: palette.text,
               fontWeight: FontWeight.w900,
+              fontSize: 36,
               letterSpacing: 0,
               height: 1.05,
             ),
             headlineSmall: TextStyle(
               color: palette.text,
               fontWeight: FontWeight.w900,
+              fontSize: 28,
               letterSpacing: 0,
               height: 1.12,
             ),
             titleLarge: TextStyle(
               color: palette.text,
               fontWeight: FontWeight.w900,
+              fontSize: 22,
               letterSpacing: 0,
               height: 1.16,
             ),
             titleMedium: TextStyle(
               color: palette.text,
               fontWeight: FontWeight.w800,
+              fontSize: 17,
               letterSpacing: 0,
               height: 1.18,
+            ),
+            bodyLarge: TextStyle(
+              color: palette.text,
+              fontWeight: FontWeight.w600,
+              fontSize: 16,
+              height: 1.45,
             ),
             bodyMedium: TextStyle(
               color: palette.text,
               fontWeight: FontWeight.w500,
+              fontSize: 14,
               letterSpacing: 0,
               height: 1.42,
+            ),
+            labelSmall: TextStyle(
+              color: palette.muted,
+              fontWeight: FontWeight.w700,
+              fontSize: 11,
+              letterSpacing: .65,
             ),
           ),
       appBarTheme: AppBarTheme(
@@ -291,6 +338,23 @@ class AppTheme {
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: palette.accent, width: 1.4),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(
+            color: isDark ? GlassTokens.dark.error : GlassTokens.light.error,
+          ),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(
+            color: isDark ? GlassTokens.dark.error : GlassTokens.light.error,
+            width: 1.4,
+          ),
+        ),
+        disabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: palette.border.withValues(alpha: .5)),
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
@@ -360,7 +424,9 @@ class AppTheme {
 }
 
 extension PaletteX on BuildContext {
-  AppPalette get palette => Theme.of(this).extension<AppPalette>()!;
+  AppPalette get palette =>
+      Theme.of(this).extension<AppPalette>() ??
+      (isDark ? AppTheme._darkPalette : AppTheme._lightPalette);
   bool get isDark => Theme.of(this).brightness == Brightness.dark;
 }
 
@@ -383,26 +449,30 @@ class FcmNotificationService {
 
   Future<void> initialize() async {
     if (_ready) return;
-    const android = AndroidInitializationSettings('@mipmap/ic_launcher');
-    const ios = DarwinInitializationSettings();
-    const settings = InitializationSettings(android: android, iOS: ios);
-    await _local.initialize(settings);
+    try {
+      const android = AndroidInitializationSettings('@mipmap/ic_launcher');
+      const ios = DarwinInitializationSettings();
+      const settings = InitializationSettings(android: android, iOS: ios);
+      await _local.initialize(settings);
 
-    final messaging = FirebaseMessaging.instance;
-    await messaging.requestPermission(
-      alert: true,
-      badge: true,
-      sound: true,
-      provisional: false,
-    );
-    _token = await messaging.getToken();
-    await messaging.subscribeToTopic('lezzet_duraklari_genel');
+      final messaging = FirebaseMessaging.instance;
+      await messaging.requestPermission(
+        alert: true,
+        badge: true,
+        sound: true,
+        provisional: false,
+      );
+      _token = await messaging.getToken();
+      await messaging.subscribeToTopic('lezzet_duraklari_genel');
 
-    FirebaseMessaging.onMessage.listen(showForegroundMessage);
-    FirebaseMessaging.onMessageOpenedApp.listen((message) {
-      debugPrint('FCM opened app: ${message.messageId}');
-    });
-    _ready = true;
+      FirebaseMessaging.onMessage.listen(showForegroundMessage);
+      FirebaseMessaging.onMessageOpenedApp.listen((message) {
+        debugPrint('FCM opened app: ${message.messageId}');
+      });
+      _ready = true;
+    } catch (error) {
+      debugPrint('FCM başlatılamadı: $error');
+    }
   }
 
   Future<void> refreshToken() async {
@@ -445,21 +515,25 @@ class CriticalAlertService {
 
   Future<void> initialize() async {
     if (_ready) return;
-    const android = AndroidInitializationSettings('@mipmap/ic_launcher');
-    const ios = DarwinInitializationSettings();
-    const settings = InitializationSettings(android: android, iOS: ios);
-    await _plugin.initialize(settings);
-    await _plugin
-        .resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin
-        >()
-        ?.requestNotificationsPermission();
-    await _plugin
-        .resolvePlatformSpecificImplementation<
-          IOSFlutterLocalNotificationsPlugin
-        >()
-        ?.requestPermissions(alert: true, badge: true, sound: true);
-    _ready = true;
+    try {
+      const android = AndroidInitializationSettings('@mipmap/ic_launcher');
+      const ios = DarwinInitializationSettings();
+      const settings = InitializationSettings(android: android, iOS: ios);
+      await _plugin.initialize(settings);
+      await _plugin
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >()
+          ?.requestNotificationsPermission();
+      await _plugin
+          .resolvePlatformSpecificImplementation<
+            IOSFlutterLocalNotificationsPlugin
+          >()
+          ?.requestPermissions(alert: true, badge: true, sound: true);
+      _ready = true;
+    } catch (error) {
+      debugPrint('Kritik bildirimler başlatılamadı: $error');
+    }
   }
 
   Future<void> evaluate({
@@ -704,14 +778,7 @@ class _AppShellState extends State<AppShell> {
           maxChildSize: .94,
           expand: false,
           builder: (context, scrollController) {
-            return Container(
-              decoration: BoxDecoration(
-                color: palette.surface,
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(28),
-                ),
-                border: Border(top: BorderSide(color: palette.border)),
-              ),
+            return GlassModal(
               child: SingleChildScrollView(
                 controller: scrollController,
                 padding: EdgeInsets.fromLTRB(
@@ -769,7 +836,8 @@ class _AppShellState extends State<AppShell> {
       });
       await _refreshAccountData();
     } catch (error) {
-      setState(() => _authError = error.toString());
+      if (mounted) setState(() => _authError = error.toString());
+      rethrow;
     } finally {
       if (mounted) setState(() => _authBusy = false);
     }
@@ -808,9 +876,7 @@ class _AppShellState extends State<AppShell> {
       _authError = null;
     });
     try {
-      return await _api.requestPasswordReset(
-        emailOrUsername: emailOrUsername,
-      );
+      return await _api.requestPasswordReset(email: emailOrUsername);
     } catch (error) {
       setState(() => _authError = error.toString());
       rethrow;
@@ -940,8 +1006,7 @@ class _AppShellState extends State<AppShell> {
         final favoritesMode = _tab == 3;
         final famousMode = _tab == 2;
         final profileMode = _tab == 4;
-        final brandedDarkMode =
-            (famousMode || favoritesMode) && context.isDark;
+        final brandedDarkMode = (famousMode || favoritesMode) && context.isDark;
 
         return Scaffold(
           backgroundColor: profileMode
@@ -975,12 +1040,15 @@ class _AppShellState extends State<AppShell> {
                     ),
                   )
                 : null,
-            leadingWidth: profileMode ? 56 : isWide ? null : 68,
+            leadingWidth: profileMode
+                ? 56
+                : isWide
+                ? null
+                : 68,
             leading: profileMode
                 ? Builder(
-                    builder: (context) => ProfileAppBarLeading(
-                      onPressed: () => _selectTab(0),
-                    ),
+                    builder: (context) =>
+                        ProfileAppBarLeading(onPressed: () => _selectTab(0)),
                   )
                 : isWide
                 ? null
@@ -991,12 +1059,14 @@ class _AppShellState extends State<AppShell> {
                           ? FavoriteHeaderLogoButton(
                               onPressed: () => _selectTab(0),
                             )
-                          : AppLogoButton(
-                              onPressed: () => _selectTab(0),
-                            ),
+                          : AppLogoButton(onPressed: () => _selectTab(0)),
                     ),
                   ),
-            titleSpacing: profileMode ? 6 : isWide ? 0 : 6,
+            titleSpacing: profileMode
+                ? 6
+                : isWide
+                ? 0
+                : 6,
             title: profileMode
                 ? const ProfileAppBarBrand()
                 : brandedDarkMode
@@ -1042,10 +1112,7 @@ class _AppShellState extends State<AppShell> {
             ],
           ),
           drawer: null,
-          body: ColoredBox(
-            color: brandedDarkMode
-                ? FavoriteScreenColors.background(context)
-                : palette.page,
+          body: GlassBackdrop(
             child: isWide
                 ? Row(
                     children: [
@@ -1877,10 +1944,7 @@ class _BottomNavTile extends StatelessWidget {
       duration: const Duration(milliseconds: 260),
       curve: Curves.easeOutCubic,
       builder: (context, value, child) {
-        return Transform.translate(
-          offset: Offset(0, -3 * value),
-          child: child,
-        );
+        return Transform.translate(offset: Offset(0, -3 * value), child: child);
       },
       child: Material(
         color: Colors.transparent,
@@ -1895,10 +1959,7 @@ class _BottomNavTile extends StatelessWidget {
             decoration: BoxDecoration(
               gradient: selected
                   ? LinearGradient(
-                      colors: [
-                        active,
-                        active.withValues(alpha: .86),
-                      ],
+                      colors: [active, active.withValues(alpha: .86)],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     )
@@ -1910,7 +1971,9 @@ class _BottomNavTile extends StatelessWidget {
               border: Border.all(
                 color: selected
                     ? active.withValues(alpha: .60)
-                    : Colors.white.withValues(alpha: context.isDark ? .08 : .34),
+                    : Colors.white.withValues(
+                        alpha: context.isDark ? .08 : .34,
+                      ),
               ),
               boxShadow: selected
                   ? [
@@ -2631,10 +2694,7 @@ class DiscoverPage extends StatelessWidget {
 
     return SafeArea(
       top: false,
-      child: ColoredBox(
-        color: context.isDark
-            ? context.palette.page
-            : DiscoverLightColors.bgPrimary,
+      child: GlassBackdrop(
         child: RefreshIndicator(
           color: DiscoverLightColors.accentOrange,
           onRefresh: () async => onReload(),
@@ -2687,9 +2747,18 @@ class DiscoverPage extends StatelessWidget {
                 ),
               ),
               if (isLoading && places.isEmpty)
-                const SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: Center(child: CircularProgressIndicator()),
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    horizontalPadding,
+                    0,
+                    horizontalPadding,
+                    22,
+                  ),
+                  sliver: SliverList.separated(
+                    itemCount: 3,
+                    separatorBuilder: (_, _) => const SizedBox(height: 12),
+                    itemBuilder: (_, _) => const GlassSkeletonCard(),
+                  ),
                 )
               else if (pagePlaces.isEmpty)
                 const SliverFillRemaining(
@@ -2714,7 +2783,7 @@ class DiscoverPage extends StatelessWidget {
                           gridDelegate:
                               const SliverGridDelegateWithMaxCrossAxisExtent(
                                 maxCrossAxisExtent: 390,
-                                mainAxisExtent: 388,
+                                mainAxisExtent: 430,
                                 crossAxisSpacing: 14,
                                 mainAxisSpacing: 14,
                               ),
@@ -2781,10 +2850,21 @@ class MapPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final light = !context.isDark;
-    final center = places.isEmpty ? null : places.first;
-    final query = center == null
-        ? 'Kahramanmaraş'
-        : '${center.latitude},${center.longitude}';
+    final mappedPlaces = places
+        .where(
+          (place) =>
+              place.latitude != 0 &&
+              place.longitude != 0 &&
+              place.latitude.isFinite &&
+              place.longitude.isFinite &&
+              place.latitude.abs() <= 90 &&
+              place.longitude.abs() <= 180,
+        )
+        .toList();
+    final center = mappedPlaces.isEmpty ? null : mappedPlaces.first;
+    final latitude = center?.latitude ?? 37.5753;
+    final longitude = center?.longitude ?? 36.9228;
+    final query = center == null ? 'Kahramanmaraş' : '$latitude,$longitude';
     final url = 'https://maps.google.com/maps?q=$query&z=14&output=embed';
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
@@ -2828,6 +2908,16 @@ class MapPanel extends StatelessWidget {
           const SizedBox(height: 12),
           buildEmbeddedMap(
             url: url,
+            latitude: latitude,
+            longitude: longitude,
+            markers: [
+              for (final place in mappedPlaces)
+                (
+                  latitude: place.latitude,
+                  longitude: place.longitude,
+                  label: place.name,
+                ),
+            ],
             borderRadius: BorderRadius.circular(12),
             height: light ? 220 : 280,
           ),
@@ -2943,6 +3033,7 @@ class HeroMetrics extends StatelessWidget {
                       )
                     : PlaceImage(
                         url: topPlace.imageUrl,
+                        category: topPlace.category,
                         borderRadius: BorderRadius.zero,
                       ),
               ),
@@ -3155,7 +3246,11 @@ class HeroFeatureImage extends StatelessWidget {
                 ),
               )
             else
-              PlaceImage(url: place!.imageUrl, borderRadius: BorderRadius.zero),
+              PlaceImage(
+                url: place!.imageUrl,
+                category: place!.category,
+                borderRadius: BorderRadius.zero,
+              ),
             DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
@@ -3409,55 +3504,43 @@ class _FilterPanelState extends State<FilterPanel> {
             ],
           ),
         );
-        final search = TextField(
-          controller: _searchController,
-          onChanged: widget.onQueryChanged,
-          textInputAction: TextInputAction.search,
-          decoration: InputDecoration(
-            hintText: 'Arama: Mekan, adres, mutfak...',
-            prefixIcon: Icon(Icons.search_rounded, color: palette.muted),
-            suffixIcon: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 220),
-              transitionBuilder: (child, animation) => ScaleTransition(
-                scale: CurvedAnimation(
-                  parent: animation,
-                  curve: Curves.easeOutBack,
+        final search = GlassInput(
+          child: TextField(
+            controller: _searchController,
+            onChanged: widget.onQueryChanged,
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              hintText: 'Arama: Mekan, adres, mutfak...',
+              prefixIcon: Icon(Icons.search_rounded, color: palette.muted),
+              suffixIcon: AnimatedSwitcher(
+                duration: context.reduceMotion
+                    ? Duration.zero
+                    : const Duration(milliseconds: 220),
+                transitionBuilder: (child, animation) => ScaleTransition(
+                  scale: CurvedAnimation(
+                    parent: animation,
+                    curve: Curves.easeOutBack,
+                  ),
+                  child: child,
                 ),
-                child: child,
+                child: _searchController.text.trim().isEmpty
+                    ? const SizedBox.shrink()
+                    : IconButton(
+                        key: const ValueKey('clear-search'),
+                        tooltip: 'Aramayı temizle',
+                        onPressed: () {
+                          _searchController.clear();
+                          widget.onQueryChanged('');
+                          setState(() {});
+                        },
+                        icon: Icon(Icons.close_rounded, color: palette.muted),
+                      ),
               ),
-              child: _searchController.text.trim().isEmpty
-                  ? const SizedBox.shrink()
-                  : IconButton(
-                      key: const ValueKey('clear-search'),
-                      tooltip: 'Aramayı temizle',
-                      onPressed: () {
-                        _searchController.clear();
-                        widget.onQueryChanged('');
-                        setState(() {});
-                      },
-                      icon: Icon(Icons.close_rounded, color: palette.muted),
-                    ),
             ),
           ),
         );
 
-        return AnimatedContainer(
-          duration: const Duration(milliseconds: 360),
-          curve: Curves.easeOutCubic,
-          padding: const EdgeInsets.all(18),
-          decoration: panelDecoration(context).copyWith(
-            gradient: LinearGradient(
-              colors: [
-                palette.surface,
-                palette.surfaceSoft.withValues(
-                  alpha: context.isDark ? .18 : .70,
-                ),
-              ],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            border: Border.all(color: palette.border.withValues(alpha: .9)),
-          ),
+        return GlassFilterPanel(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -4014,119 +4097,13 @@ class PlaceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
-    if (!context.isDark) {
-      return DelayedFadeSlide(
-        delay: animationDelay,
-        child: LightDiscoverVenueCard(
-          place: place,
-          isFavorite: isFavorite,
-          onFavorite: onFavorite,
-        ),
-      );
-    }
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final compact = constraints.maxWidth < 560;
-        final image = PlaceImage(
-          url: place.imageUrl,
-          width: compact ? double.infinity : 124,
-          height: compact ? 190 : 136,
-          borderRadius: BorderRadius.circular(14),
-        );
-        final details = Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Text(
-                    place.name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w900,
-                      color: palette.text,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                IconButton.filledTonal(
-                  onPressed: onFavorite,
-                  tooltip: 'Favori',
-                  icon: Icon(
-                    isFavorite ? Icons.favorite : Icons.favorite_border,
-                    color: isFavorite ? palette.accent : palette.muted,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              place.address,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: palette.muted, height: 1.35),
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                SmallBadge(icon: Icons.category, text: place.category),
-                SmallBadge(icon: Icons.star, text: place.ratingText),
-                SmallBadge(icon: Icons.schedule, text: place.openStatus),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: () => openDetail(context, place),
-                    icon: Icon(Icons.arrow_forward),
-                    label: const Text('Detayı Gör'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: onFavorite,
-                    icon: Icon(
-                      isFavorite ? Icons.favorite : Icons.favorite_border,
-                    ),
-                    label: Text(isFavorite ? 'Favoride' : 'Favori'),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        );
-
-        return Card(
-          child: InkWell(
-            borderRadius: BorderRadius.circular(16),
-            onTap: () => openDetail(context, place),
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: compact
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [image, const SizedBox(height: 12), details],
-                    )
-                  : Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        image,
-                        const SizedBox(width: 14),
-                        Expanded(child: details),
-                      ],
-                    ),
-            ),
-          ),
-        );
-      },
+    return DelayedFadeSlide(
+      delay: context.reduceMotion ? Duration.zero : animationDelay,
+      child: PremiumPlaceCard(
+        place: place,
+        isFavorite: isFavorite,
+        onFavorite: onFavorite,
+      ),
     );
   }
 }
@@ -4194,6 +4171,7 @@ class _LightDiscoverVenueCardState extends State<LightDiscoverVenueCard> {
                     children: [
                       PlaceImage(
                         url: widget.place.imageUrl,
+                        category: widget.place.category,
                         height: 160,
                         width: double.infinity,
                         borderRadius: const BorderRadius.vertical(
@@ -4412,6 +4390,16 @@ class _DiscoverPulsingDotState extends State<DiscoverPulsingDot>
 
   @override
   Widget build(BuildContext context) {
+    if (context.reduceMotion) {
+      return Container(
+        width: 7,
+        height: 7,
+        decoration: const BoxDecoration(
+          color: DiscoverLightColors.openGreen,
+          shape: BoxShape.circle,
+        ),
+      );
+    }
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, child) {
@@ -4594,6 +4582,7 @@ class _DelayedFadeSlideState extends State<DelayedFadeSlide>
 
   @override
   Widget build(BuildContext context) {
+    if (context.reduceMotion) return widget.child;
     return AnimatedBuilder(
       animation: _animation,
       builder: (context, child) {
@@ -5239,16 +5228,17 @@ class SectionTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final light = !context.isDark;
     return Row(
       children: [
         Expanded(
           child: Text(
             title,
             style: TextStyle(
-              color: light ? DiscoverLightColors.textPrimary : palette.text,
+              color: palette.text,
               fontWeight: FontWeight.w900,
-              fontSize: light ? 18 : 20,
+              fontSize: MediaQuery.sizeOf(context).width < 420 ? 20 : 24,
+              height: 1.12,
+              letterSpacing: -.35,
             ),
           ),
         ),
@@ -5269,12 +5259,14 @@ class PlaceImage extends StatelessWidget {
   const PlaceImage({
     super.key,
     required this.url,
+    this.category = '',
     this.width,
     this.height,
     this.borderRadius = const BorderRadius.all(Radius.circular(10)),
   });
 
   final String url;
+  final String category;
   final double? width;
   final double? height;
   final BorderRadius borderRadius;
@@ -5289,30 +5281,34 @@ class PlaceImage extends StatelessWidget {
         width: width,
         height: height,
         fit: BoxFit.cover,
+        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+          if (wasSynchronouslyLoaded) return child;
+          return AnimatedOpacity(
+            opacity: frame == null ? 0 : 1,
+            duration: context.reduceMotion ? Duration.zero : AppMotion.standard,
+            child: child,
+          );
+        },
+        loadingBuilder: (context, child, progress) {
+          if (progress == null) return child;
+          return PlaceCategoryPlaceholder(
+            category: category,
+            width: width,
+            height: height,
+          );
+        },
         errorBuilder: (_, _, _) => _placeholder(context),
       ),
     );
   }
 
   Widget _placeholder(BuildContext context) {
-    final palette = context.palette;
-    final light = !context.isDark;
     return ClipRRect(
       borderRadius: borderRadius,
-      child: Container(
+      child: PlaceCategoryPlaceholder(
+        category: category,
         width: width,
         height: height,
-        color: light
-            ? DiscoverLightColors.bgTag
-            : palette.accent.withValues(alpha: .14),
-        alignment: Alignment.center,
-        child: Icon(
-          Icons.storefront_outlined,
-          size: light ? 36 : null,
-          color: light
-              ? DiscoverLightColors.accentOrange.withValues(alpha: .5)
-              : palette.accent,
-        ),
       ),
     );
   }
@@ -5687,44 +5683,58 @@ class EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    return Padding(
-      padding: const EdgeInsets.all(30),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, size: 48, color: palette.accent),
-          const SizedBox(height: 12),
-          Text(
-            title,
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(
-              color: palette.text,
-              fontWeight: FontWeight.w900,
-            ),
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: GlassSurface(
+          level: GlassLevel.medium,
+          blur: true,
+          padding: const EdgeInsets.all(30),
+          borderRadius: BorderRadius.circular(AppRadius.large),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 48, color: palette.accent),
+              const SizedBox(height: 12),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                  color: palette.text,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: palette.muted, height: 1.4),
+              ),
+            ],
           ),
-          const SizedBox(height: 8),
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            style: TextStyle(color: palette.muted, height: 1.4),
-          ),
-        ],
+        ),
       ),
     );
   }
 }
 
 BoxDecoration panelDecoration(BuildContext context) {
-  final palette = context.palette;
+  final glass = context.glass;
   return BoxDecoration(
-    color: palette.surface,
-    borderRadius: BorderRadius.circular(18),
-    border: Border.all(color: palette.border),
+    color: glass.medium,
+    borderRadius: BorderRadius.circular(AppRadius.medium),
+    border: Border.all(color: glass.border),
     boxShadow: [
       BoxShadow(
-        color: Colors.black.withValues(alpha: context.isDark ? .22 : .07),
-        blurRadius: 26,
-        offset: const Offset(0, 14),
+        color: glass.shadow,
+        blurRadius: 28,
+        offset: const Offset(0, 12),
+      ),
+      BoxShadow(
+        color: glass.highlight,
+        blurRadius: 0,
+        offset: const Offset(0, -1),
       ),
     ],
   );
@@ -5752,10 +5762,9 @@ class ApiClient {
       return _definedBaseUrl.trim().replaceAll(RegExp(r'/$'), '');
     }
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-  return 'http://xn--lezzetduraklar-jgc.com.tr';
-}
-return 'http://xn--lezzetduraklar-jgc.com.tr';
-
+      return 'http://xn--lezzetduraklar-jgc.com.tr';
+    }
+    return 'http://xn--lezzetduraklar-jgc.com.tr';
   }
 
   List<Place>? _cache;
@@ -5801,49 +5810,40 @@ return 'http://xn--lezzetduraklar-jgc.com.tr';
   }
 
   Future<AuthSession> login(String username, String password) async {
-    final endpoints = [
-      '/api/auth/giris/',
-      '/api/auth/login/',
-      '/api/login/',
-      '/api-token-auth/',
-    ];
-    final payloads = [
-      {'username': username, 'password': password},
-      {'kullanici_adi': username, 'sifre': password},
-      {'email_or_username': username, 'password': password},
-    ];
-
-    String? lastError;
-    for (final endpoint in endpoints) {
-      for (final payload in payloads) {
-        try {
-          final response = await http.post(
-            Uri.parse('$baseUrl$endpoint'),
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/api/auth/giris/'),
             headers: const {
               'Accept': 'application/json',
               'Content-Type': 'application/json',
             },
-            body: jsonEncode(payload),
-          );
-          if (response.statusCode >= 200 && response.statusCode < 300) {
-            final decoded =
-                jsonDecode(utf8.decode(response.bodyBytes))
-                    as Map<String, dynamic>;
-            return AuthSession.fromJson(decoded);
-          }
-          lastError = _extractApiError(response) ?? 'Kullanıcı adı veya şifre hatalı';
-          if (response.statusCode != 404) {
-            throw ApiException(lastError);
-          }
-        } on FormatException {
-          lastError = 'Giriş cevabı okunamadı';
-        } on http.ClientException {
-          lastError = 'Django server erişilebilir değil';
-          break;
-        }
+            body: jsonEncode({'username': username, 'password': password}),
+          )
+          .timeout(const Duration(seconds: 12));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw ApiException(
+          _extractApiError(response) ?? 'Kullanıcı adı veya şifre hatalı.',
+        );
       }
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      if (decoded is! Map<String, dynamic>) {
+        throw const ApiException('Giriş cevabı beklenen formatta değil.');
+      }
+      final session = AuthSession.fromJson(decoded);
+      if (session.token.isEmpty) {
+        throw const ApiException(
+          'Giriş başarılı ancak oturum anahtarı alınamadı.',
+        );
+      }
+      return session;
+    } on TimeoutException {
+      throw const ApiException('Giriş isteği zaman aşımına uğradı.');
+    } on http.ClientException {
+      throw const ApiException('Sunucuya bağlanılamadı.');
+    } on FormatException {
+      throw const ApiException('Giriş cevabı okunamadı.');
     }
-    throw ApiException(lastError ?? 'Giriş yapılamadı');
   }
 
   Future<String> register({
@@ -5851,101 +5851,43 @@ return 'http://xn--lezzetduraklar-jgc.com.tr';
     required String email,
     required String password,
   }) async {
-    final endpoints = [
-      '/api/auth/kayit/',
-      '/api/auth/kayıt/',
-      '/api/auth/register/',
-      '/api/register/',
-    ];
-    final payloads = [
-      {
-        'username': username,
-        'email': email,
-        'password': password,
-        'password2': password,
-      },
-      {
-        'kullanici_adi': username,
-        'email': email,
-        'sifre': password,
-        'sifre_tekrar': password,
-      },
-    ];
-
-    http.Response? lastResponse;
-    for (final endpoint in endpoints) {
-      for (final payload in payloads) {
-        final response = await http.post(
-          Uri.parse('$baseUrl$endpoint'),
+    final response = await http
+        .post(
+          Uri.parse('$baseUrl/api/auth/kayit/'),
           headers: const {
             'Accept': 'application/json',
             'Content-Type': 'application/json',
           },
-          body: jsonEncode(payload),
+          body: jsonEncode({
+            'username': username,
+            'email': email,
+            'password': password,
+          }),
+        )
+        .timeout(const Duration(seconds: 12));
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      if (decoded is Map<String, dynamic>) {
+        return asString(
+          decoded['message'] ?? decoded['detail'] ?? decoded['mesaj'],
+          fallback: 'Kayıt başarılı. Giriş yapılıyor.',
         );
-        if (response.statusCode >= 200 && response.statusCode < 300) {
-          final decoded = jsonDecode(utf8.decode(response.bodyBytes));
-          if (decoded is Map<String, dynamic>) {
-            return asString(
-              decoded['message'] ??
-                  decoded['detail'] ??
-                  decoded['mesaj'],
-              fallback: 'Kayıt başarılı. Giriş yapılıyor.',
-            );
-          }
-          return 'Kayıt başarılı. Giriş yapılıyor.';
-        }
-        lastResponse = response;
       }
+      return 'Kayıt başarılı. Giriş yapılıyor.';
     }
-    final status = lastResponse?.statusCode ?? 0;
-    throw ApiException('Kayıt olunamadı: API $status döndü');
+    throw ApiException(
+      _extractApiError(response) ??
+          'Kayıt olunamadı: API ${response.statusCode} döndü',
+    );
   }
 
-  Future<String> requestPasswordReset({
-    required String emailOrUsername,
-  }) async {
-    final endpoints = [
-      '/api/auth/sifremi-unuttum/',
-      '/api/auth/sifre-sifirla/',
-      '/api/auth/forgot-password/',
-      '/api/auth/password-reset/',
-    ];
-    final payloads = [
-      {'email': emailOrUsername},
-      {'username': emailOrUsername},
-      {'email_or_username': emailOrUsername},
-      {'eposta_veya_kullanici_adi': emailOrUsername},
-    ];
-
-    http.Response? lastResponse;
-    for (final endpoint in endpoints) {
-      for (final payload in payloads) {
-        final response = await http.post(
-          Uri.parse('$baseUrl$endpoint'),
-          headers: const {
-            'Accept': 'application/json',
-            'Content-Type': 'application/json',
-          },
-          body: jsonEncode(payload),
-        );
-        if (response.statusCode >= 200 && response.statusCode < 300) {
-          final decoded = jsonDecode(utf8.decode(response.bodyBytes));
-          if (decoded is Map<String, dynamic>) {
-            return asString(
-              decoded['message'] ??
-                  decoded['detail'] ??
-                  decoded['mesaj'],
-              fallback: 'Şifre sıfırlama isteği alındı.',
-            );
-          }
-          return 'Şifre sıfırlama isteği alındı.';
-        }
-        lastResponse = response;
-      }
+  Future<String> requestPasswordReset({required String email}) async {
+    final uri = Uri.parse('$baseUrl/sifre-sifirla/');
+    final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!opened) {
+      throw const ApiException('Şifre sıfırlama sayfası açılamadı.');
     }
-    final status = lastResponse?.statusCode ?? 0;
-    throw ApiException('Şifre sıfırlama başlatılamadı: API $status döndü');
+    return 'Şifre sıfırlama sayfası açıldı. E-posta adresinle devam et.';
   }
 
   Future<List<int>> fetchFavorites(String token) async {

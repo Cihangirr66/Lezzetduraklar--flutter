@@ -22,6 +22,8 @@
 	<string>Konumun, sana en yakın lezzet duraklarından rota oluşturmak için kullanılır.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Kamera, uygulama içinde hızlı fotoğraf çekip cihaz entegrasyonunu göstermek için kullanılır.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Galeri, yalnızca seçtiğin fotoğrafı uygulamada göstermek için kullanılır.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Mikrofon, sesli test ve komut denemeleri için kullanılır.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

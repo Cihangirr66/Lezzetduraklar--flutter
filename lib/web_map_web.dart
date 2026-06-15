@@ -8,6 +8,9 @@ final Set<String> _registeredMapViews = {};
 
 Widget buildEmbeddedMap({
   required String url,
+  required double latitude,
+  required double longitude,
+  required List<({double latitude, double longitude, String label})> markers,
   required BorderRadius borderRadius,
   double height = 280,
 }) {

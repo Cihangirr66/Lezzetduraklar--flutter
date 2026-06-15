@@ -5,35 +5,26 @@ part of 'main.dart';
 const Color kProfileAccent = Color(0xFFE8600A);
 
 class ProfileScreenColors {
-  static bool _isDark(BuildContext context) => Theme.of(context).brightness == Brightness.dark;
-
   static Color background(BuildContext context) =>
-      _isDark(context) ? Colors.grey[900]! : Colors.grey[100]!;
-  static Color card(BuildContext context) =>
-      _isDark(context) ? const Color(0xCC303030) : const Color(0xD9FFFFFF);
-  static Color appBar(BuildContext context) =>
-      _isDark(context) ? const Color(0xD9303030) : const Color(0xE6FFFFFF);
-  static Color primary(BuildContext context) => kProfileAccent;
-  static Color input(BuildContext context) =>
-      _isDark(context) ? const Color(0xA6303030) : const Color(0xBFF8F9FA);
-  static Color text(BuildContext context) =>
-      _isDark(context) ? Colors.white : const Color(0xFF23233A);
-  static Color muted(BuildContext context) => Colors.grey[500]!;
-  static Color tertiary(BuildContext context) => Colors.grey[400]!;
-  static Color border(BuildContext context) =>
-      _isDark(context) ? Colors.grey[700]! : Colors.grey[200]!;
+      context.glass.backgroundStart;
+  static Color card(BuildContext context) => context.glass.medium;
+  static Color appBar(BuildContext context) => context.glass.high;
+  static Color primary(BuildContext context) => context.palette.accent;
+  static Color input(BuildContext context) => context.glass.low;
+  static Color text(BuildContext context) => context.palette.text;
+  static Color muted(BuildContext context) => context.palette.muted;
+  static Color tertiary(BuildContext context) =>
+      context.palette.muted.withValues(alpha: .72);
+  static Color border(BuildContext context) => context.glass.border;
   static Color badge(BuildContext context) =>
-      _isDark(context) ? Colors.grey[800]! : Colors.grey[100]!;
+      context.palette.accent.withValues(alpha: context.isDark ? .16 : .09);
   static Color badgeBorder(BuildContext context) =>
-      _isDark(context) ? Colors.grey[700]! : Colors.grey[200]!;
-  static Color iconSurface(BuildContext context) =>
-      _isDark(context) ? Colors.grey[800]! : Colors.grey[100]!;
+      context.palette.accent.withValues(alpha: .24);
+  static Color iconSurface(BuildContext context) => context.glass.low;
   static Color successSurface(BuildContext context) =>
-      const Color(0xFFDDF2E3);
-  static Color successText(BuildContext context) =>
-      const Color(0xFF3A8E54);
-  static Color appBarIcon(BuildContext context) =>
-      _isDark(context) ? Colors.white70 : const Color(0xFF404050);
+      context.palette.success.withValues(alpha: context.isDark ? .18 : .11);
+  static Color successText(BuildContext context) => context.palette.success;
+  static Color appBarIcon(BuildContext context) => context.palette.text;
 }
 
 Future<void> showProfileAuthDialog({
@@ -177,10 +168,14 @@ class ProfileHeaderActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = mode == ThemeMode.dark ||
+    final isDark =
+        mode == ThemeMode.dark ||
         (mode == ThemeMode.system &&
             MediaQuery.platformBrightnessOf(context) == Brightness.dark);
-    final actionBorder = BorderSide(color: ProfileScreenColors.border(context), width: .5);
+    final actionBorder = BorderSide(
+      color: ProfileScreenColors.border(context),
+      width: .5,
+    );
 
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -332,12 +327,13 @@ class ProfilePage extends StatelessWidget {
     final apiLabel = ApiClient.baseUrl.replaceFirst('10.0.2.2', '127.0.0.1');
     return SafeArea(
       top: false,
-      child: ColoredBox(
-        color: ProfileScreenColors.background(context),
+      child: GlassBackdrop(
         child: ListView(
           physics: const BouncingScrollPhysics(),
           padding: const EdgeInsets.all(14),
           children: [
+            const ProfilePageHeading(),
+            const SizedBox(height: 14),
             DelayedFadeSlide(
               delay: const Duration(milliseconds: 120),
               child: ProfileGuestCard(user: user, onLogout: onLogout),
@@ -345,20 +341,39 @@ class ProfilePage extends StatelessWidget {
             const SizedBox(height: 12),
             DelayedFadeSlide(
               delay: const Duration(milliseconds: 180),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: ProfileStat(label: 'Mekan', value: places.length),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: ProfileStat(label: 'Kategori', value: categories),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: ProfileStat(label: 'Favori', value: favoritesCount),
-                  ),
-                ],
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final width = constraints.maxWidth < 520
+                      ? (constraints.maxWidth - 10) / 2
+                      : (constraints.maxWidth - 20) / 3;
+                  return Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      SizedBox(
+                        width: width,
+                        child: ProfileStat(
+                          label: 'Mekan',
+                          value: places.length,
+                        ),
+                      ),
+                      SizedBox(
+                        width: width,
+                        child: ProfileStat(
+                          label: 'Kategori',
+                          value: categories,
+                        ),
+                      ),
+                      SizedBox(
+                        width: width,
+                        child: ProfileStat(
+                          label: 'Favori',
+                          value: favoritesCount,
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
             const SizedBox(height: 12),
@@ -417,9 +432,10 @@ class ProfilePageHeading extends StatelessWidget {
           'Profil',
           style: TextStyle(
             color: ProfileScreenColors.text(context),
-            fontSize: 22,
+            fontSize: MediaQuery.sizeOf(context).width < 420 ? 24 : 30,
             fontWeight: FontWeight.w900,
-            height: 1.12,
+            height: 1.08,
+            letterSpacing: -.45,
           ),
         ),
         const SizedBox(height: 5),
@@ -466,8 +482,8 @@ class ProfileGuestCard extends StatelessWidget {
                   user?.username ?? 'Misafir',
                   style: TextStyle(
                     color: ProfileScreenColors.text(context),
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w900,
                   ),
                 ),
                 const SizedBox(height: 3),
@@ -509,8 +525,19 @@ class ProfileAvatar extends StatelessWidget {
       width: 42,
       height: 42,
       decoration: const BoxDecoration(
-        color: kProfileAccent,
+        gradient: LinearGradient(
+          colors: [Color(0xFFF28A27), kProfileAccent],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
         shape: BoxShape.circle,
+        boxShadow: [
+          BoxShadow(
+            color: Color(0x45E8600A),
+            blurRadius: 18,
+            offset: Offset(0, 7),
+          ),
+        ],
       ),
       alignment: Alignment.center,
       child: Text(
@@ -627,6 +654,8 @@ class _LoginPanelState extends State<LoginPanel> {
   final _formKey = GlobalKey<FormState>();
   final _username = TextEditingController();
   final _password = TextEditingController();
+  bool _busy = false;
+  String? _error;
 
   @override
   void dispose() {
@@ -635,102 +664,116 @@ class _LoginPanelState extends State<LoginPanel> {
     super.dispose();
   }
 
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.onLogin(_username.text.trim(), _password.text);
+      if (mounted && widget.inDialog) Navigator.of(context).pop();
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _openRegisterDialog() async {
     final result = await showDialog<String>(
       context: context,
       builder: (_) => _RegisterDialog(onRegister: widget.onRegister),
     );
     if (result != null && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(result)));
     }
   }
 
   Future<void> _openForgotPasswordDialog() async {
     final result = await showDialog<String>(
       context: context,
-      builder: (_) =>
-          _ForgotPasswordDialog(onSubmit: widget.onForgotPassword),
+      builder: (_) => _ForgotPasswordDialog(onSubmit: widget.onForgotPassword),
     );
     if (result != null && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(result)));
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final form = Form(
-        key: _formKey,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
+      key: _formKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Gerçek Hesap Girişi',
+            style: TextStyle(
+              color: ProfileScreenColors.text(context),
+              fontWeight: FontWeight.w500,
+              fontSize: 13,
+            ),
+          ),
+          const SizedBox(height: 14),
+          ProfileTextField(
+            controller: _username,
+            label: 'Kullanıcı adı',
+            validator: (value) => value == null || value.trim().length < 3
+                ? 'En az 3 karakter gir.'
+                : null,
+          ),
+          const SizedBox(height: 10),
+          ProfileTextField(
+            controller: _password,
+            label: 'Şifre',
+            obscureText: true,
+            validator: (value) => value == null || value.trim().length < 4
+                ? 'Şifre en az 4 karakter olmalı.'
+                : null,
+          ),
+          if (_error ?? widget.error case final error?) ...[
+            const SizedBox(height: 10),
             Text(
-              'Gerçek Hesap Girişi',
+              error,
               style: TextStyle(
-                color: ProfileScreenColors.text(context),
-                fontWeight: FontWeight.w500,
-                fontSize: 13,
+                color: ProfileScreenColors.primary(context),
+                fontWeight: FontWeight.w800,
               ),
             ),
-            const SizedBox(height: 14),
-            ProfileTextField(
-              controller: _username,
-              label: 'Kullanıcı adı',
-              validator: (value) => value == null || value.trim().length < 3
-                  ? 'En az 3 karakter gir.'
-                  : null,
-            ),
-            const SizedBox(height: 10),
-            ProfileTextField(
-              controller: _password,
-              label: 'Şifre',
-              obscureText: true,
-              validator: (value) => value == null || value.trim().length < 4
-                  ? 'Şifre en az 4 karakter olmalı.'
-                  : null,
-            ),
-            if (widget.error != null) ...[
-              const SizedBox(height: 10),
-              Text(
-                widget.error!,
-                style: TextStyle(
-                  color: ProfileScreenColors.primary(context),
-                  fontWeight: FontWeight.w800,
+          ],
+          const SizedBox(height: 12),
+          ProfileLoginButton(
+            busy: _busy || widget.busy,
+            onPressed: _busy || widget.busy ? null : _submit,
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: widget.busy ? null : _openRegisterDialog,
+                  icon: const Icon(Icons.person_add_alt_1_rounded),
+                  label: const Text('Kayıt Ol'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextButton(
+                  onPressed: widget.busy ? null : _openForgotPasswordDialog,
+                  child: const Text('Şifremi Unuttum'),
                 ),
               ),
             ],
-            const SizedBox(height: 12),
-            ProfileLoginButton(
-              busy: widget.busy,
-              onPressed: widget.busy
-                  ? null
-                  : () {
-                      if (!_formKey.currentState!.validate()) return;
-                      widget.onLogin(_username.text.trim(), _password.text);
-                    },
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: widget.busy ? null : _openRegisterDialog,
-                    icon: const Icon(Icons.person_add_alt_1_rounded),
-                    label: const Text('Kayıt Ol'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: TextButton(
-                    onPressed: widget.busy ? null : _openForgotPasswordDialog,
-                    child: const Text('Şifremi Unuttum'),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      );
+          ),
+        ],
+      ),
+    );
     if (widget.inDialog) return form;
     return ProfileHoverCard(child: form);
   }
@@ -772,7 +815,7 @@ class ProfileTextField extends StatelessWidget {
           fontWeight: FontWeight.w900,
         ),
         filled: true,
-        fillColor: ProfileScreenColors.input(context),
+        fillColor: Colors.transparent,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 13,
           vertical: 14,
@@ -870,8 +913,9 @@ class _RegisterDialogState extends State<_RegisterDialog> {
               ProfileTextField(
                 controller: _email,
                 label: 'E-posta',
-                validator: (value) =>
-                    value != null && value.contains('@') ? null : 'Geçerli bir e-posta gir.',
+                validator: (value) => value != null && value.contains('@')
+                    ? null
+                    : 'Geçerli bir e-posta gir.',
               ),
               const SizedBox(height: 10),
               ProfileTextField(
@@ -887,16 +931,15 @@ class _RegisterDialogState extends State<_RegisterDialog> {
                 controller: _passwordAgain,
                 label: 'Şifre Tekrar',
                 obscureText: true,
-                validator: (value) => value != _password.text
-                    ? 'Şifreler aynı değil.'
-                    : null,
+                validator: (value) =>
+                    value != _password.text ? 'Şifreler aynı değil.' : null,
               ),
               if (_error != null) ...[
                 const SizedBox(height: 10),
                 Text(
                   _error!,
                   style: TextStyle(
-                    color: ProfileScreenColors.primary(context),
+                    color: context.palette.accent,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -969,10 +1012,10 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
           children: [
             ProfileTextField(
               controller: _value,
-              label: 'E-posta veya kullanıcı adı',
-              validator: (value) => value == null || value.trim().isEmpty
-                  ? 'Bu alan zorunlu.'
-                  : null,
+              label: 'E-posta',
+              validator: (value) => value != null && value.trim().contains('@')
+                  ? null
+                  : 'Geçerli bir e-posta gir.',
             ),
             if (_error != null) ...[
               const SizedBox(height: 10),
@@ -1221,10 +1264,9 @@ class ProfileListPanel extends StatelessWidget {
               Expanded(
                 child: Text(
                   title,
-                  style: TextStyle(
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
                     color: ProfileScreenColors.text(context),
-                    fontWeight: FontWeight.w500,
-                    fontSize: 13,
+                    fontWeight: FontWeight.w900,
                   ),
                 ),
               ),
@@ -1248,11 +1290,7 @@ class ProfileListPanel extends StatelessWidget {
                       width: .5,
                     ),
                   ),
-                  child: Icon(
-                    icon,
-                    size: 18,
-                    color: const Color(0xFF767B8E),
-                  ),
+                  child: Icon(icon, size: 18, color: const Color(0xFF767B8E)),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -1328,11 +1366,11 @@ class _ProfileStatState extends State<ProfileStat>
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Text(
-              '${_value.value}',
+              '${context.reduceMotion ? widget.value : _value.value}',
               style: TextStyle(
                 color: ProfileScreenColors.text(context),
-                fontWeight: FontWeight.w500,
-                fontSize: 22,
+                fontWeight: FontWeight.w900,
+                fontSize: 26,
               ),
             ),
             const SizedBox(height: 4),
@@ -1372,8 +1410,8 @@ class ProfileThemeCard extends StatelessWidget {
             'Görünüm Modu',
             style: TextStyle(
               color: ProfileScreenColors.text(context),
-              fontWeight: FontWeight.w500,
-              fontSize: 13,
+              fontWeight: FontWeight.w900,
+              fontSize: 16,
             ),
           ),
           const SizedBox(height: 12),
@@ -1396,9 +1434,10 @@ class _DeviceCapabilitiesCardState extends State<DeviceCapabilitiesCard> {
   final stt.SpeechToText _speech = stt.SpeechToText();
   StreamSubscription<AccelerometerEvent>? _accelerometerSub;
   AccelerometerEvent? _latestEvent;
-  XFile? _capturedPhoto;
   Uint8List? _photoBytes;
+  String _mediaStatus = 'Henüz fotoğraf seçilmedi.';
   String _speechText = 'Mikrofon testi bekleniyor.';
+  bool _pickingMedia = false;
   bool _listening = false;
   bool _speechReady = false;
 
@@ -1418,22 +1457,129 @@ class _DeviceCapabilitiesCardState extends State<DeviceCapabilitiesCard> {
     super.dispose();
   }
 
-  Future<void> _capturePhoto() async {
+  Future<void> _showMediaSourcePicker() async {
+    if (_pickingMedia) return;
+
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Fotoğraf ekle',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Kamerayla yeni bir fotoğraf çek veya cihazından seç.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 12),
+              ListTile(
+                leading: const Icon(Icons.photo_camera_outlined),
+                title: const Text('Kamera ile çek'),
+                subtitle: const Text(
+                  'Kamera izni yalnızca çekim için kullanılır.',
+                ),
+                onTap: () => Navigator.pop(context, ImageSource.camera),
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: const Text('Galeriden seç'),
+                subtitle: const Text('Yalnızca seçtiğin fotoğrafa erişilir.'),
+                onTap: () => Navigator.pop(context, ImageSource.gallery),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (source != null && mounted) {
+      await _pickPhoto(source);
+    }
+  }
+
+  Future<bool> _ensureCameraPermission() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return true;
+
+    final current = await Permission.camera.status;
+    if (current.isGranted) return true;
+
+    final requested = await Permission.camera.request();
+    if (requested.isGranted) return true;
+    if (!mounted) return false;
+
+    if (requested.isPermanentlyDenied || requested.isRestricted) {
+      final openSettings = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Kamera izni gerekli'),
+          content: const Text(
+            'Fotoğraf çekebilmek için uygulama ayarlarından kamera iznini açmalısın.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Vazgeç'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Ayarları Aç'),
+            ),
+          ],
+        ),
+      );
+      if (openSettings == true) await openAppSettings();
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Kamerayı kullanmak için izin vermen gerekiyor.'),
+        ),
+      );
+    }
+    return false;
+  }
+
+  Future<void> _pickPhoto(ImageSource source) async {
+    if (source == ImageSource.camera && !await _ensureCameraPermission()) {
+      return;
+    }
+
+    setState(() => _pickingMedia = true);
     try {
       final photo = await _picker.pickImage(
-        source: ImageSource.camera,
+        source: source,
         imageQuality: 70,
+        maxWidth: 1920,
       );
-      if (photo == null || !mounted) return;
+      if (photo == null || !mounted) {
+        if (mounted) {
+          setState(() => _mediaStatus = 'Fotoğraf seçimi iptal edildi.');
+        }
+        return;
+      }
       final bytes = await photo.readAsBytes();
+      if (!mounted) return;
       setState(() {
-        _capturedPhoto = photo;
         _photoBytes = bytes;
+        _mediaStatus = source == ImageSource.camera
+            ? 'Kamera çekimi hazır.'
+            : 'Galeriden seçilen fotoğraf hazır.';
       });
     } catch (error) {
       if (mounted) {
-        _speechText = 'Kamera açılamadı: $error';
+        setState(() => _mediaStatus = 'Fotoğraf alınamadı: $error');
       }
+    } finally {
+      if (mounted) setState(() => _pickingMedia = false);
     }
   }
 
@@ -1519,7 +1665,7 @@ class _DeviceCapabilitiesCardState extends State<DeviceCapabilitiesCard> {
             children: [
               Expanded(
                 child: FilledButton.icon(
-                  onPressed: _capturePhoto,
+                  onPressed: _pickingMedia ? null : _showMediaSourcePicker,
                   style: FilledButton.styleFrom(
                     backgroundColor: kProfileAccent,
                     foregroundColor: Colors.white,
@@ -1532,8 +1678,18 @@ class _DeviceCapabilitiesCardState extends State<DeviceCapabilitiesCard> {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                  icon: const Icon(Icons.photo_camera_outlined, size: 18),
-                  label: const Text('Kamera Testi'),
+                  icon: _pickingMedia
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.add_a_photo_outlined, size: 18),
+                  label: Text(
+                    _pickingMedia ? 'Fotoğraf Alınıyor' : 'Fotoğraf Ekle',
+                  ),
                 ),
               ),
               const SizedBox(width: 10),
@@ -1655,9 +1811,7 @@ class _DeviceCapabilitiesCardState extends State<DeviceCapabilitiesCard> {
             ),
           const SizedBox(height: 12),
           Text(
-            _capturedPhoto == null
-                ? _speechText
-                : 'Son kamera çekimi hazır. Mikrofon sonucu: $_speechText',
+            'Fotoğraf: $_mediaStatus\nMikrofon: $_speechText',
             style: TextStyle(
               color: ProfileScreenColors.muted(context),
               fontWeight: FontWeight.w500,
@@ -1694,75 +1848,89 @@ class ProfileThemeModeControl extends StatelessWidget {
       (ThemeMode.dark, Icons.dark_mode_rounded, 'Dark'),
       (ThemeMode.system, Icons.settings_suggest_rounded, 'Sistem'),
     ];
-    return Container(
-      height: 42,
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: ProfileScreenColors.badge(context),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: ProfileScreenColors.border(context),
-          width: .5,
-        ),
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final width = constraints.maxWidth / 3;
-          return Stack(
-            children: [
-              AnimatedPositioned(
-                duration: const Duration(milliseconds: 240),
-                curve: Curves.easeOutCubic,
-                left: width * _index,
-                top: 0,
-                bottom: 0,
-                width: width,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: kProfileAccent,
-                    borderRadius: BorderRadius.circular(10),
+    return SizedBox(
+      height: 46,
+      child: GlassSurface(
+        level: GlassLevel.low,
+        blur: false,
+        padding: const EdgeInsets.all(4),
+        borderRadius: BorderRadius.circular(AppRadius.small),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final width = constraints.maxWidth / 3;
+            return Stack(
+              children: [
+                AnimatedPositioned(
+                  duration: context.reduceMotion
+                      ? Duration.zero
+                      : AppMotion.standard,
+                  curve: AppMotion.curve,
+                  left: width * _index,
+                  top: 0,
+                  bottom: 0,
+                  width: width,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          context.palette.accent,
+                          context.palette.accent.withValues(alpha: .82),
+                        ],
+                      ),
+                      borderRadius: BorderRadius.circular(10),
+                      boxShadow: [
+                        BoxShadow(
+                          color: context.palette.accent.withValues(alpha: .25),
+                          blurRadius: 14,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              Row(
-                children: [
-                  for (final item in items)
-                    Expanded(
-                      child: InkWell(
-                        onTap: () => onChanged(item.$1),
-                        borderRadius: BorderRadius.circular(10),
-                        child: Center(
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                item.$2,
-                                size: 16,
-                                color: item.$1 == mode
-                                    ? Colors.white
-                                    : ProfileScreenColors.muted(context),
-                              ),
-                              const SizedBox(width: 5),
-                              Text(
-                                item.$3,
-                                style: TextStyle(
+                Row(
+                  children: [
+                    for (final item in items)
+                      Expanded(
+                        child: InkWell(
+                          onTap: () => onChanged(item.$1),
+                          borderRadius: BorderRadius.circular(10),
+                          child: Center(
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  item.$2,
+                                  size: 16,
                                   color: item.$1 == mode
                                       ? Colors.white
                                       : ProfileScreenColors.muted(context),
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 12,
                                 ),
-                              ),
-                            ],
+                                const SizedBox(width: 5),
+                                Flexible(
+                                  child: Text(
+                                    item.$3,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: item.$1 == mode
+                                          ? Colors.white
+                                          : ProfileScreenColors.muted(context),
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                ],
-              ),
-            ],
-          );
-        },
+                  ],
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -1853,7 +2021,9 @@ class ProfileSystemInfoCard extends StatelessWidget {
           ProfileSystemInfoRow(
             icon: Icons.star_outline_rounded,
             label: 'Ortalama puan',
-            value: avgRating == 0 ? '3.9 / 5' : '${avgRating.toStringAsFixed(1)} / 5',
+            value: avgRating == 0
+                ? 'Henüz puanlanmadı'
+                : '${avgRating.toStringAsFixed(1)} / 5',
           ),
           _ProfileInfoDivider(),
           ProfileSystemInfoRow(
@@ -1919,8 +2089,9 @@ class ProfileSystemInfoRow extends StatelessWidget {
           width: 36,
           height: 36,
           decoration: BoxDecoration(
-            color: const Color(0xFFDDF2E3),
-            borderRadius: BorderRadius.circular(9),
+            color: ProfileScreenColors.successSurface(context),
+            borderRadius: BorderRadius.circular(AppRadius.small),
+            border: Border.all(color: context.glass.border),
           ),
           child: Icon(icon, color: kProfileAccent, size: 18),
         ),
@@ -1991,13 +2162,13 @@ class _ProfileSettingTileState extends State<ProfileSettingTile> {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                  color: const Color(0xFFDDF2E3),
-                  borderRadius: BorderRadius.circular(9),
+                  color: context.palette.accent.withValues(
+                    alpha: _hovered ? .20 : .11,
+                  ),
+                  borderRadius: BorderRadius.circular(AppRadius.small),
+                  border: Border.all(color: context.glass.border),
                 ),
-                child: Icon(
-                  widget.icon,
-                  color: kProfileAccent,
-                ),
+                child: Icon(widget.icon, color: kProfileAccent),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -2041,21 +2212,17 @@ class ProfileBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return GlassSurface(
+      level: GlassLevel.low,
+      blur: false,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: ProfileScreenColors.badge(context),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(
-          color: ProfileScreenColors.badgeBorder(context),
-          width: .5,
-        ),
-      ),
+      borderRadius: BorderRadius.circular(AppRadius.pill),
+      color: ProfileScreenColors.badge(context),
       child: Text(
         text,
         style: TextStyle(
           color: ProfileScreenColors.primary(context),
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w800,
           fontSize: 11,
         ),
       ),
@@ -2085,27 +2252,17 @@ class _ProfileHoverCardState extends State<ProfileHoverCard> {
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOutCubic,
-        transform: Matrix4.translationValues(0, _hovered ? -1 : 0, 0),
-        padding: widget.padding,
-        decoration: BoxDecoration(
-          color: ProfileScreenColors.card(context),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: ProfileScreenColors.border(context),
-            width: .5,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: _hovered ? .05 : .02),
-              blurRadius: _hovered ? 16 : 8,
-              offset: const Offset(0, 4),
-            ),
-          ],
+      child: AnimatedScale(
+        scale: _hovered && !context.reduceMotion ? 1.006 : 1,
+        duration: context.reduceMotion ? Duration.zero : AppMotion.fast,
+        curve: AppMotion.curve,
+        child: GlassSurface(
+          level: GlassLevel.medium,
+          blur: false,
+          padding: widget.padding,
+          borderRadius: BorderRadius.circular(AppRadius.medium),
+          child: widget.child,
         ),
-        child: widget.child,
       ),
     );
   }
